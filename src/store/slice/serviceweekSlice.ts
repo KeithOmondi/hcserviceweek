@@ -32,6 +32,16 @@ const initialState: ServiceWeekState = {
 
 const BASE_URL = '/service-week';
 
+/** What went wrong, in the server's words, rather than "Request failed with status code 400". */
+const reason = (error: unknown, fallback: string): string => {
+  const e = error as { response?: { status?: number; data?: { message?: string; error?: string } }; code?: string };
+  const said = e.response?.data?.message || e.response?.data?.error;
+  if (said) return said;
+  if (e.response?.status === 404) return 'That report was not found. It may have been deleted. Go back to the list and refresh.';
+  if (!e.response) return 'The server could not be reached. Your entries are still on this page: check the connection and try again.';
+  return fallback;
+};
+
 // ── Helper to extract data from API response ──────────────────────────────
 
 const extractData = <T>(response: ApiResponse<T>): T => {
@@ -46,14 +56,15 @@ const extractPaginatedData = <T>(response: ApiResponse<PaginatedResponse<T>>): P
 
 // ── Create Report ───────────────────────────────────────────────────────────
 
-export const createReport = createAsyncThunk(
+export const createReport = createAsyncThunk<ServiceWeekReport, CreateServiceWeekPayload, { rejectValue: string }>(
   'serviceWeek/createReport',
-  async (data: CreateServiceWeekPayload) => {
-    const response = await axiosClient.post<ApiResponse<ServiceWeekReport>>(
-      `${BASE_URL}/reports`,
-      data
-    );
-    return extractData(response.data);
+  async (data, { rejectWithValue }) => {
+    try {
+      const response = await axiosClient.post<ApiResponse<ServiceWeekReport>>(`${BASE_URL}/reports`, data);
+      return extractData(response.data);
+    } catch (error) {
+      return rejectWithValue(reason(error, 'Could not save the report'));
+    }
   }
 );
 
@@ -75,38 +86,43 @@ export const fetchReports = createAsyncThunk(
   }
 );
 
-export const fetchReportById = createAsyncThunk(
+export const fetchReportById = createAsyncThunk<ServiceWeekReport, string, { rejectValue: string }>(
   'serviceWeek/fetchReportById',
-  async (id: string) => {
-    const response = await axiosClient.get<ApiResponse<ServiceWeekReport>>(
-      `${BASE_URL}/reports/${id}`
-    );
-    return extractData(response.data);
+  async (id, { rejectWithValue }) => {
+    try {
+      const response = await axiosClient.get<ApiResponse<ServiceWeekReport>>(`${BASE_URL}/reports/${id}`);
+      return extractData(response.data);
+    } catch (error) {
+      return rejectWithValue(reason(error, 'Could not open the report'));
+    }
   }
 );
 
 // ─── Update Report ───────────────────────────────────────────────────────────
 
-export const updateReport = createAsyncThunk(
+export const updateReport = createAsyncThunk<ServiceWeekReport, { id: string; data: UpdateServiceWeekPayload }, { rejectValue: string }>(
   'serviceWeek/updateReport',
-  async ({ id, data }: { id: string; data: UpdateServiceWeekPayload }) => {
-    const response = await axiosClient.put<ApiResponse<ServiceWeekReport>>(
-      `${BASE_URL}/reports/${id}`,
-      data
-    );
-    return extractData(response.data);
+  async ({ id, data }, { rejectWithValue }) => {
+    try {
+      const response = await axiosClient.put<ApiResponse<ServiceWeekReport>>(`${BASE_URL}/reports/${id}`, data);
+      return extractData(response.data);
+    } catch (error) {
+      return rejectWithValue(reason(error, 'Could not save the report'));
+    }
   }
 );
 
 // ─── Submit Report ──────────────────────────────────────────────────────────
 
-export const submitReport = createAsyncThunk(
+export const submitReport = createAsyncThunk<ServiceWeekReport, string, { rejectValue: string }>(
   'serviceWeek/submitReport',
-  async (id: string) => {
-    const response = await axiosClient.post<ApiResponse<ServiceWeekReport>>(
-      `${BASE_URL}/reports/${id}/submit`
-    );
-    return extractData(response.data);
+  async (id, { rejectWithValue }) => {
+    try {
+      const response = await axiosClient.post<ApiResponse<ServiceWeekReport>>(`${BASE_URL}/reports/${id}/submit`);
+      return extractData(response.data);
+    } catch (error) {
+      return rejectWithValue(reason(error, 'Could not submit the report'));
+    }
   }
 );
 
@@ -194,7 +210,7 @@ const serviceWeekSlice = createSlice({
       })
       .addCase(fetchReportById.rejected, (state, action) => {
         state.isLoading = false;
-        state.error = action.error.message || 'Failed to fetch report';
+        state.error = action.payload || action.error.message || 'Failed to fetch report';
       })
 
       // ── Create Report ─────────────────────────────────────────────────────
@@ -212,7 +228,7 @@ const serviceWeekSlice = createSlice({
       .addCase(createReport.rejected, (state, action) => {
         state.isSubmitting = false;
         state.isLoading = false;
-        state.error = action.error.message || 'Failed to create report';
+        state.error = action.payload || action.error.message || 'Failed to create report';
       })
 
       // ── Update Report ─────────────────────────────────────────────────────
@@ -235,7 +251,7 @@ const serviceWeekSlice = createSlice({
       .addCase(updateReport.rejected, (state, action) => {
         state.isSubmitting = false;
         state.isLoading = false;
-        state.error = action.error.message || 'Failed to update report';
+        state.error = action.payload || action.error.message || 'Failed to update report';
       })
 
       // ── Submit Report ─────────────────────────────────────────────────────
@@ -258,7 +274,7 @@ const serviceWeekSlice = createSlice({
       .addCase(submitReport.rejected, (state, action) => {
         state.isSubmitting = false;
         state.isLoading = false;
-        state.error = action.error.message || 'Failed to submit report';
+        state.error = action.payload || action.error.message || 'Failed to submit report';
       })
 
       // ── Delete Report ─────────────────────────────────────────────────────

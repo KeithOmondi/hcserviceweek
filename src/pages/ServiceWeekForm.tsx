@@ -34,34 +34,22 @@ const OUTCOME_OPTIONS = [
 
 export type OutcomeValue = typeof OUTCOME_OPTIONS[number]['value'];
 
-// ─── Check if a value is "other" ─────────────────────────────────────────────
-const isOtherOutcome = (value: string): boolean => value === 'other';
+/** An outcome typed under "Other" is any text that is not one of the listed choices. */
+const isOtherOutcome = (value: string): boolean =>
+  value !== '' && !OUTCOME_OPTIONS.some((o) => o.value === value && o.value !== 'other');
 
-// ─── Helper to get today's date ────────────────────────────────────────────
-const getTodayDate = (): string => {
-  return new Date().toISOString().split('T')[0];
-};
+// ─── Dates, by the Nairobi calendar ─────────────────────────────────────────
+const nairobiDay = (date: Date): string => new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Nairobi' }).format(date);
 
-// ─── Helper to get date N days ago ─────────────────────────────────────────
-const getDateDaysAgo = (days: number): string => {
-  const date = new Date();
-  date.setDate(date.getDate() - days);
-  return date.toISOString().split('T')[0];
-};
+const getTodayDate = (): string => nairobiDay(new Date());
 
-// ─── Type for API error response ────────────────────────────────────────────
-interface ApiError {
-  response?: {
-    data?: {
-      message?: string;
-      errors?: string[];
-    };
-  };
-  message?: string;
-}
+const getDateDaysAgo = (days: number): string => nairobiDay(new Date(Date.now() - days * 86_400_000));
+
+/** A date box only understands "2026-11-25", not a full timestamp. */
+const dayOnly = (value: string | null | undefined, fallback: string): string => (value ? value.slice(0, 10) : fallback);
 
 const initialCase: CaseReturnFormValues = {
-  serial_number: '',
+  serial_number: 1,
   case_number: '',
   cause_listed_activity: '',
   outcome: '',
@@ -87,12 +75,12 @@ function mapReportToFormValues(report: ServiceWeekReport): ServiceWeekFormValues
   return {
     station: report.station,
     division: report.division || '',
-    week_start: report.week_start || getDateDaysAgo(7),
-    week_end: report.week_end || getTodayDate(),
-    date: report.date || getTodayDate(),
+    week_start: dayOnly(report.week_start, getDateDaysAgo(7)),
+    week_end: dayOnly(report.week_end, getTodayDate()),
+    date: dayOnly(report.date, getTodayDate()),
     judge_name: report.judge_name,
-    cases: report.cases.map((c) => ({
-      serial_number: c.serial_number,
+    cases: (report.cases.length ? report.cases : [{ ...initialCase, serial_number: 1, remarks: '' }]).map((c, i) => ({
+      serial_number: Number(c.serial_number) || i + 1,
       case_number: c.case_number,
       cause_listed_activity: c.cause_listed_activity,
       outcome: c.outcome,
@@ -100,7 +88,7 @@ function mapReportToFormValues(report: ServiceWeekReport): ServiceWeekFormValues
     })),
     prepared_by: report.prepared_by,
     prepared_designation: report.prepared_designation,
-    prepared_date: report.prepared_date || getTodayDate(),
+    prepared_date: dayOnly(report.prepared_date, getTodayDate()),
   };
 }
 
@@ -166,17 +154,8 @@ const ServiceWeekFormInner: React.FC<{
   const error = useSelector(selectError);
 
   const [formData, setFormData] = useState<ServiceWeekFormValues>(() => initialValues);
-  const [saveAsDraft, setSaveAsDraft] = useState(true);
-  // Track which rows have "other" selected to show/hide the input box
-  const [isOtherSelected, setIsOtherSelected] = useState<Record<number, boolean>>(() => {
-    const initial: Record<number, boolean> = {};
-    initialValues.cases.forEach((c, index) => {
-      if (isOtherOutcome(c.outcome)) {
-        initial[index] = true;
-      }
-    });
-    return initial;
-  });
+  // Which rows have "Other" chosen, so their text box shows (one entry per case row, in the same order)
+  const [isOtherSelected, setIsOtherSelected] = useState<boolean[]>(() => initialValues.cases.map((c) => isOtherOutcome(c.outcome)));
 
   const updateField = <K extends keyof ServiceWeekFormValues>(
     field: K,
@@ -195,21 +174,10 @@ const ServiceWeekFormInner: React.FC<{
     // Update the outcome value
     updateCase(index, 'outcome', value);
     
-    // Track if "other" is selected for this row
-    setIsOtherSelected((prev) => ({
-      ...prev,
-      [index]: value === 'other',
-    }));
+    setIsOtherSelected((prev) => formData.cases.map((_, i) => (i === index ? value === 'other' : Boolean(prev[i]))));
 
-    // If not "other", clear any custom text (it will be stored in outcome as the selected value)
-    if (value !== 'other') {
-      // The outcome field already has the selected value
-      updateCase(index, 'outcome', value);
-    } else {
-      // When "other" is selected, set outcome to empty string initially
-      // User will type their custom outcome
-      updateCase(index, 'outcome', '');
-    }
+    // "Other" starts empty, ready for the person to type their own wording
+    if (value === 'other') updateCase(index, 'outcome', '');
   };
 
   const handleOtherInputChange = (index: number, value: string) => {
@@ -231,141 +199,80 @@ const ServiceWeekFormInner: React.FC<{
     const renumbered = updated.map((c, i) => ({ ...c, serial_number: i + 1 }));
     setFormData((prev) => ({ ...prev, cases: renumbered }));
     
-    // Clean up the isOtherSelected state
-    setIsOtherSelected((prev) => {
-      const newState = { ...prev };
-      delete newState[index];
-      // Re-index the remaining items
-      const reindexed: Record<number, boolean> = {};
-      Object.keys(newState).forEach((key, i) => {
-        reindexed[i] = newState[Number(key)];
-      });
-      return reindexed;
-    });
+    setIsOtherSelected((prev) => formData.cases.map((_, i) => Boolean(prev[i])).filter((_, i) => i !== index));
   };
 
-// src/pages/ServiceWeekForm.tsx
+  // The choice (draft or submit) is passed straight in. It used to be kept in state, which had not changed yet
+  // when "Save as Draft" sent the form, so a draft could go in as submitted.
+  const save = async (asDraft: boolean) => {
+    if (isSubmitting) return;
 
-// ... (keep all imports and helpers the same until handleSubmit)
-
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-
-    // ─── Validate required fields before anything else ──────────────────────
+    const blank = (v: unknown) => !String(v ?? '').trim();
     const errors: string[] = [];
+    if (blank(formData.station)) errors.push('Station is required');
 
-    if (!formData.station || !formData.station.trim()) {
-      errors.push('Station is required');
-    }
-    if (!formData.judge_name || !formData.judge_name.trim()) {
-      errors.push('Name is required');
-    }
-    if (!formData.prepared_by || !formData.prepared_by.trim()) {
-      errors.push('Prepared By Name is required');
-    }
-    if (!formData.prepared_designation || !formData.prepared_designation.trim()) {
-      errors.push('Designation is required');
-    }
-    if (!formData.week_start) {
-      errors.push('Week Start is missing');
-    }
-    if (!formData.week_end) {
-      errors.push('Week End is missing');
-    }
-    if (!formData.date) {
-      errors.push('Report Date is missing');
-    }
-
-    if (formData.cases.length === 0) {
-      errors.push('Please add at least one case');
-    }
-
-    // Validate that all cases have an outcome
-    for (let i = 0; i < formData.cases.length; i++) {
-      const c = formData.cases[i];
-      if (!c.outcome || c.outcome.trim() === '') {
-        errors.push(`Case #${i + 1} is missing an outcome`);
-      }
+    // A draft only needs the station. Everything else is checked when the report is submitted.
+    if (!asDraft) {
+      if (blank(formData.judge_name)) errors.push('DR Name is required');
+      if (blank(formData.date)) errors.push('Report Date is required');
+      if (blank(formData.prepared_by)) errors.push('Prepared By Name is required');
+      if (blank(formData.prepared_designation)) errors.push('Designation is required');
+      if (formData.cases.length === 0) errors.push('Please add at least one case');
+      formData.cases.forEach((c, i) => {
+        const gaps = [blank(c.case_number) && 'case number', blank(c.cause_listed_activity) && 'activity', blank(c.outcome) && 'outcome'].filter(Boolean);
+        if (gaps.length) errors.push(`Case #${i + 1} is missing: ${gaps.join(', ')}`);
+      });
     }
 
     if (errors.length > 0) {
-      alert(`Please fix the following issues:\n\n${errors.join('\n')}`);
+      alert(`Please fix the following:\n\n${errors.slice(0, 12).join('\n')}${errors.length > 12 ? '\n…and more' : ''}`);
       return;
     }
-    // ──────────────────────────────────────────────────────────────────────────
+    if (!asDraft && !window.confirm('Submit this report? It cannot be edited after submission.')) return;
 
-// In handleSubmit, make sure week_start and week_end are never undefined:
-const payload = {
-  station: formData.station,
-  division: formData.division || undefined,
-  week_start: formData.week_start || getDateDaysAgo(7),  // ← fallback
-  week_end: formData.week_end || getTodayDate(),         // ← fallback
-  date: formData.date || getTodayDate(),                 // ← fallback
-  judge_name: formData.judge_name,
-  cases: formData.cases.map((c) => ({
-    serial_number: Number(c.serial_number),
-    case_number: c.case_number,
-    cause_listed_activity: c.cause_listed_activity,
-    outcome: c.outcome,
-    remarks: c.remarks || undefined,
-  })),
-  prepared_by: formData.prepared_by,
-  prepared_designation: formData.prepared_designation,
-  prepared_date: formData.prepared_date || undefined,
-};
+    // Rows nobody has typed anything into are left out
+    const rows = formData.cases.filter((c) => !blank(c.case_number) || !blank(c.cause_listed_activity) || !blank(c.outcome) || !blank(c.remarks));
 
-    // ─── Log the payload being sent ──────────────────────────────────────────
-    console.log('📤 saveAsDraft:', saveAsDraft);
-    console.log('📤 isEdit:', isEdit);
-    console.log('📤 Payload:', JSON.stringify(payload, null, 2));
-    // ──────────────────────────────────────────────────────────────────────────
+    const payload = {
+      station: formData.station.trim(),
+      division: formData.division ?? '',
+      week_start: formData.week_start || getDateDaysAgo(7),
+      week_end: formData.week_end || getTodayDate(),
+      date: formData.date || getTodayDate(),
+      judge_name: formData.judge_name,
+      cases: rows.map((c, i) => ({
+        serial_number: Number(c.serial_number) || i + 1,
+        case_number: c.case_number,
+        cause_listed_activity: c.cause_listed_activity,
+        outcome: c.outcome,
+        remarks: c.remarks || undefined,
+      })),
+      prepared_by: formData.prepared_by,
+      prepared_designation: formData.prepared_designation,
+      prepared_date: formData.prepared_date || undefined,
+    };
 
     try {
       if (isEdit && id) {
-        await dispatch(
-          updateReport({ id, data: { ...payload, status: saveAsDraft ? 'draft' : 'submitted' } })
-        ).unwrap();
-        alert('✅ Report updated successfully!');
+        await dispatch(updateReport({ id, data: { ...payload, status: asDraft ? 'draft' : 'submitted' } })).unwrap();
       } else {
-        await dispatch(createReport({ ...payload, saveAsDraft })).unwrap();
-        alert('✅ Report saved successfully!');
+        await dispatch(createReport({ ...payload, saveAsDraft: asDraft })).unwrap();
       }
+      alert(asDraft ? '✅ Draft saved' : '✅ Report submitted');
       navigate('/staff/service-week');
     } catch (err) {
-      console.error('Failed to save:', err);
-      
-      // ─── Type-safe error handling ──────────────────────────────────────
-      const apiError = err as ApiError;
-      
-      // Log the full error response if available
-      if (apiError.response?.data) {
-        console.error('Server response:', JSON.stringify(apiError.response.data, null, 2));
-        const errorMsg = apiError.response.data.message || 
-                        (apiError.response.data.errors && apiError.response.data.errors.join(', ')) ||
-                        'Failed to save report';
-        alert(`❌ ${errorMsg}`);
-      } else {
-        alert(`❌ ${apiError.message || 'Failed to save report'}`);
-      }
+      alert(`❌ ${typeof err === 'string' ? err : 'Failed to save the report'}`);
     }
   };
 
-
-
-  const handleSaveAsDraft = () => {
-    setSaveAsDraft(true);
-    const form = document.getElementById('serviceWeekForm') as HTMLFormElement;
-    if (form) form.requestSubmit();
-  };
-
-  const handleSubmitDirect = () => {
-    setSaveAsDraft(false);
-    const form = document.getElementById('serviceWeekForm') as HTMLFormElement;
-    if (form) form.requestSubmit();
+  // Pressing Enter in a box saves a draft: nothing is ever submitted by accident
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    void save(true);
   };
 
   return (
-    <form id="serviceWeekForm" onSubmit={handleSubmit} className="max-w-5xl mx-auto space-y-6">
+    <form id="serviceWeekForm" onSubmit={handleSubmit} noValidate className="max-w-5xl mx-auto space-y-6">
       <div className="bg-white border border-stone-200 rounded-xl shadow-sm p-6">
         <h2 className="text-lg font-bold text-[#1E4620] mb-4">
           {isEdit ? 'Edit Service Week Report' : 'DAILY SERVICE WEEK RETURN FORM'}
@@ -572,8 +479,8 @@ const payload = {
         {/* Submit Buttons */}
         <div className="flex flex-wrap items-center gap-3 mt-6 pt-4 border-t border-stone-200">
           <button
-            type="submit"
-            onClick={handleSubmitDirect}
+            type="button"
+            onClick={() => void save(false)}
             disabled={isSubmitting}
             className="bg-[#1E4620] text-white text-sm font-semibold rounded-md px-4 py-2 hover:bg-[#132A1D] disabled:opacity-50"
           >
@@ -582,7 +489,7 @@ const payload = {
 
           <button
             type="button"
-            onClick={handleSaveAsDraft}
+            onClick={() => void save(true)}
             disabled={isSubmitting}
             className="bg-stone-600 text-white text-sm font-semibold rounded-md px-4 py-2 hover:bg-stone-700 disabled:opacity-50"
           >

@@ -255,7 +255,7 @@ const ServiceWeekPage: React.FC = () => {
       alert('✅ Report submitted successfully!');
     } catch (err) {
       console.error('Failed to submit:', err);
-      alert('❌ Failed to submit report');
+      alert(`❌ ${typeof err === 'string' ? err : 'Failed to submit the report'}`);
     }
   };
 
