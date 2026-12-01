@@ -213,7 +213,7 @@ const ServiceWeekFormInner: React.FC<{
 
     // A draft only needs the station. Everything else is checked when the report is submitted.
     if (!asDraft) {
-      if (blank(formData.judge_name)) errors.push('DR Name is required');
+      if (blank(formData.judge_name)) errors.push('Judge Name is required');
       if (blank(formData.date)) errors.push('Report Date is required');
       if (blank(formData.prepared_by)) errors.push('Prepared By Name is required');
       if (blank(formData.prepared_designation)) errors.push('Designation is required');
@@ -306,7 +306,7 @@ const ServiceWeekFormInner: React.FC<{
             />
           </div>
           <div>
-            <label className="block text-xs font-semibold text-stone-700 mb-1">DR Name *</label>
+            <label className="block text-xs font-semibold text-stone-700 mb-1">Judge Name *</label>
             <input
               type="text"
               value={formData.judge_name}
