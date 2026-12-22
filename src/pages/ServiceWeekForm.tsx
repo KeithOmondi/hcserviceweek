@@ -40,6 +40,19 @@ const OUTCOME_OPTIONS = [
 
 export type OutcomeValue = typeof OUTCOME_OPTIONS[number]['value'];
 
+/** What to write in Remarks, by outcome: what happened in court, in a few words */
+const REMARK_HINTS: Record<string, string> = {
+  judgement: 'e.g. Judgement delivered; suit dismissed with costs',
+  mention: 'e.g. Mention date set; parties to file submissions',
+  withdrawal: 'e.g. Suit withdrawn by the plaintiff; no orders as to costs',
+  settled: 'e.g. Matter settled; consent recorded and adopted',
+  ruling: 'e.g. Ruling delivered; application allowed',
+  taxation: 'e.g. Bill of costs taxed and allowed',
+  struckout: 'e.g. Suit struck out for want of prosecution',
+};
+const remarkHint = (outcome: string, other: boolean): string =>
+  (!other && REMARK_HINTS[outcome]) || (outcome || other ? 'Say what happened in court' : 'e.g. Judgement delivered');
+
 /** An outcome typed under "Other" is any text that is not one of the listed choices. */
 const isOtherOutcome = (value: string): boolean =>
   value !== '' && !OUTCOME_OPTIONS.some((o) => o.value === value && o.value !== 'other');
@@ -280,7 +293,7 @@ const ServiceWeekFormInner: React.FC<{
       if (formData.cases.length === 0) errors.push('Please add at least one case');
       formData.cases.forEach((c, i) => {
         const gaps = [blank(c.case_number) && 'case number', blank(c.cause_listed_activity) && 'activity', blank(c.outcome) && 'outcome',
-          !blank(c.outcome) && blank(c.outcome_date) && 'next date'].filter(Boolean);
+          !blank(c.outcome) && blank(c.outcome_date) && 'next date', blank(c.remarks) && 'remarks'].filter(Boolean);
         if (gaps.length) errors.push(`Case #${i + 1} is missing: ${gaps.join(', ')}`);
         else if (formData.week_start && c.outcome_date < formData.week_start) errors.push(`Case #${i + 1}: the next date is before the service week`);
       });
@@ -449,6 +462,7 @@ const ServiceWeekFormInner: React.FC<{
           <h3 className="text-[11px] font-bold uppercase tracking-wide text-[#9C7A1E]">
             Cases <span className="ml-1 font-semibold text-stone-400">{filledCases} of {formData.cases.length} filled in</span>
           </h3>
+          <p className="hidden text-xs text-stone-500 sm:block">Remarks: say what happened, e.g. "Judgement delivered; suit dismissed with costs".</p>
         </div>
         {/* Phones: each case as a card */}
         <ol className="divide-y divide-stone-100 md:hidden">
@@ -482,7 +496,7 @@ const ServiceWeekFormInner: React.FC<{
                     onChange={(e) => updateCase(index, 'outcome_date', e.target.value)} className={cell} aria-label={`Case ${index + 1}: next date`} />
                 </label>
               )}
-              <input value={caseItem.remarks} onChange={(e) => updateCase(index, 'remarks', e.target.value)} className={cell} placeholder="Remarks (optional)" aria-label={`Case ${index + 1}: remarks`} />
+              <input value={caseItem.remarks} onChange={(e) => updateCase(index, 'remarks', e.target.value)} className={cell} placeholder={`Remarks *: ${remarkHint(caseItem.outcome, !!isOtherSelected[index])}`} aria-label={`Case ${index + 1}: remarks`} />
             </li>
           ))}
         </ol>
@@ -495,7 +509,7 @@ const ServiceWeekFormInner: React.FC<{
                 <th className="px-2 py-2">Cause-listed activity</th>
                 <th className="w-48 px-2 py-2">Outcome</th>
                 {anyOutcome && <th className="w-40 px-2 py-2">Next date *</th>}
-                <th className="px-2 py-2">Remarks</th>
+                <th className="px-2 py-2">Remarks *</th>
                 <th className="w-12 px-2 py-2"><span className="sr-only">Remove</span></th>
               </tr>
             </thead>
@@ -565,9 +579,12 @@ const ServiceWeekFormInner: React.FC<{
                       value={caseItem.remarks}
                       onChange={(e) => updateCase(index, 'remarks', e.target.value)}
                       className={cell}
-                      placeholder="Optional"
+                      placeholder="What happened in court"
                       aria-label={`Case ${index + 1}: remarks`}
                     />
+                    {!caseItem.remarks.trim() && (
+                      <p className="mt-1 text-[11px] leading-snug text-stone-400">{remarkHint(caseItem.outcome, !!isOtherSelected[index])}</p>
+                    )}
                   </td>
                   <td className="px-2 py-2 text-center">
                     <button
