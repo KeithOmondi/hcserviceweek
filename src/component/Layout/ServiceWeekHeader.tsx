@@ -5,7 +5,8 @@
 
 import React from 'react';
 import { NavLink, useLocation } from 'react-router-dom';
-import { FiFileText, FiPlus } from 'react-icons/fi';
+import { FiFileText, FiLogOut, FiPlus } from 'react-icons/fi';
+import { leaveApp } from '../../api/api';
 
 export const ServiceWeekHeader: React.FC = () => {
   const { pathname } = useLocation();
@@ -47,6 +48,15 @@ export const ServiceWeekHeader: React.FC = () => {
             <FiPlus className="h-4 w-4" />
             New return
           </NavLink>
+          <button
+            type="button"
+            onClick={leaveApp}
+            title="Leave: today's code will be needed again on this device"
+            aria-label="Leave"
+            className="rounded-lg p-2 text-white/70 hover:bg-white/10 hover:text-white"
+          >
+            <FiLogOut className="h-4 w-4" />
+          </button>
         </nav>
       </div>
     </header>
