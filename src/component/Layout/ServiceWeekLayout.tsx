@@ -1,45 +1,17 @@
-// ServiceWeekLayout.tsx
-import React, { useState, useCallback } from 'react';
+// src/component/Layout/ServiceWeekLayout.tsx
+//
+// One header for the whole app. With only two places to go (the reports and a new return), they sit in the header
+// as tabs and a button; there is no sidebar.
+
+import React from 'react';
 import { Outlet } from 'react-router-dom';
 import { ServiceWeekHeader } from './ServiceWeekHeader';
-import { ServiceWeekSidebar } from './ServiceWeekSidebar';
 
-export const ServiceWeekLayout: React.FC = () => {
-  const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
-
-  // Toggle mobile menu handler
-  const handleMenuToggle = useCallback(() => {
-    setIsMobileMenuOpen((prev) => !prev);
-  }, []);
-
-  // Close mobile menu handler
-  const handleMenuClose = useCallback(() => {
-    setIsMobileMenuOpen(false);
-  }, []);
-
-  return (
-    <div className="h-screen flex flex-col bg-gray-100 text-gray-900 font-sans overflow-hidden">
-      {/* Top Header */}
-      <ServiceWeekHeader 
-        onMenuToggle={handleMenuToggle}
-        isMobileMenuOpen={isMobileMenuOpen}
-      />
-
-      {/* Main Container */}
-      <div className="flex flex-1 overflow-hidden">
-        {/* Left Navigation Sidebar */}
-        <ServiceWeekSidebar 
-          isMobileOpen={isMobileMenuOpen}
-          onClose={handleMenuClose}
-        />
-
-        {/* Page Content - Scrollable */}
-        <main className="flex-1 overflow-y-auto bg-slate-50">
-          <div className="p-4 sm:p-6 md:p-8 max-w-7xl mx-auto">
-            <Outlet />
-          </div>
-        </main>
-      </div>
-    </div>
-  );
-};
+export const ServiceWeekLayout: React.FC = () => (
+  <div className="min-h-screen bg-stone-50 font-sans text-stone-900">
+    <ServiceWeekHeader />
+    <main className="mx-auto max-w-6xl px-4 py-6 sm:px-6 sm:py-8">
+      <Outlet />
+    </main>
+  </div>
+);

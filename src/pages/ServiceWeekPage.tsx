@@ -1,186 +1,152 @@
-// src/pages/staff/ServiceWeekList.tsx
+// src/pages/ServiceWeekPage.tsx
+//
+// The list of service week returns: totals at the top, filters, then the returns grouped by report date, each day
+// as a table. A row opens to show the full return.
 
-import React, { useEffect, useState, useMemo } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
 import { useNavigate } from 'react-router-dom';
+import { toast } from 'react-hot-toast';
 import {
+  FiCheckCircle,
+  FiChevronDown,
+  FiChevronRight,
+  FiDownload,
+  FiEdit2,
+  FiFileText,
+  FiPlus,
+  FiSearch,
+  FiX,
+} from 'react-icons/fi';
+import axiosClient from '../api/api';
+import {
+  downloadFile,
   fetchReports,
-  deleteReport,
-  submitReport,
   generatePDF,
-  setFilters,
   selectAllReports,
+  selectError,
   selectIsLoading,
   selectIsSubmitting,
-  selectError,
   selectPagination,
-  downloadFile,
+  setFilters,
+  submitReport,
 } from '../store/slice/serviceweekSlice';
-import { SERVICE_WEEK_STATUS_COLORS, SERVICE_WEEK_STATUS_LABELS, type ServiceWeekStatus } from '../types/service-week.types';
 import type { AppDispatch } from '../store/store';
-import type { ServiceWeekFilters, ServiceWeekReport } from '../types/service-week.types';
-import { FiSearch, FiEye, FiEdit2, FiTrash2, FiDownload, FiCheckCircle, FiCalendar, FiChevronDown, FiChevronUp } from 'react-icons/fi';
+import {
+  SERVICE_WEEK_STATUS_COLORS,
+  SERVICE_WEEK_STATUS_LABELS,
+  type ServiceWeekFilters,
+  type ServiceWeekReport,
+  type ServiceWeekStatus,
+} from '../types/service-week.types';
 
-const STATUS_OPTIONS: { value: ServiceWeekStatus | 'all'; label: string }[] = [
-  { value: 'all', label: 'All Status' },
-  { value: 'draft', label: 'Draft' },
+const PAGE_SIZE = 20;
+
+const STATUS_TABS: { value: ServiceWeekStatus | 'all'; label: string }[] = [
+  { value: 'all', label: 'All' },
+  { value: 'draft', label: 'Drafts' },
   { value: 'submitted', label: 'Submitted' },
 ];
 
-// Helper outside component scope to avoid pure function compiler warning
-const getTimestamp = () => Date.now();
-
-// ─── Type for grouped reports ─────────────────────────────────────────────────
-type GroupedReports = Record<string, ServiceWeekReport[]>;
-
-// ─── Group reports by day ──────────────────────────────────────────────────
-const groupReportsByDay = (reports: ServiceWeekReport[]): GroupedReports => {
-  const groups: GroupedReports = {};
-  
-  reports.forEach((report) => {
-    // Use created_at if available, otherwise fallback to week_start
-    const dateStr = report.created_at || report.week_start;
-    const dayKey = dateStr ? new Date(dateStr).toISOString().split('T')[0] : 'unknown';
-    
-    if (!groups[dayKey]) {
-      groups[dayKey] = [];
-    }
-    groups[dayKey].push(report);
-  });
-  
-  // Sort groups by date (newest first)
-  const sortedKeys = Object.keys(groups).sort((a, b) => {
-    if (a === 'unknown') return 1;
-    if (b === 'unknown') return -1;
-    return new Date(b).getTime() - new Date(a).getTime();
-  });
-  
-  const sortedGroups: GroupedReports = {};
-  sortedKeys.forEach((key) => {
-    sortedGroups[key] = groups[key];
-  });
-  
-  return sortedGroups;
+// ── Dates, by the Nairobi calendar ───────────────────────────────────────────
+const nairobiDay = (d: Date) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Nairobi' }).format(d);
+/** "2026-12-21" for a plain date or a timestamp */
+const dayKeyOf = (value?: string | null): string => {
+  if (!value) return 'unknown';
+  if (!value.includes('T')) return value.slice(0, 10);
+  const d = new Date(value);
+  return Number.isNaN(d.getTime()) ? 'unknown' : nairobiDay(d);
+};
+const longDay = (key: string) =>
+  new Date(`${key}T12:00:00Z`).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
+const shortDay = (value?: string | null) => {
+  const key = dayKeyOf(value);
+  return key === 'unknown' ? '—' : new Date(`${key}T12:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
+};
+const dayBadge = (key: string): string | null => {
+  const today = nairobiDay(new Date());
+  const yesterday = nairobiDay(new Date(Date.now() - 86_400_000));
+  return key === today ? 'Today' : key === yesterday ? 'Yesterday' : null;
 };
 
-// ─── Format date for display ──────────────────────────────────────────────────
-const formatDateDisplay = (dateStr: string): string => {
-  const date = new Date(dateStr);
-  return date.toLocaleDateString('en-GB', { 
-    weekday: 'long', 
-    day: 'numeric', 
-    month: 'long', 
-    year: 'numeric' 
-  });
+/** Returns grouped by report date, newest day first */
+const groupByDay = (reports: ServiceWeekReport[]): [string, ServiceWeekReport[]][] => {
+  const groups = new Map<string, ServiceWeekReport[]>();
+  for (const r of reports) {
+    const key = dayKeyOf(r.date || r.created_at);
+    groups.set(key, [...(groups.get(key) ?? []), r]);
+  }
+  return [...groups.entries()].sort(([a], [b]) => (a === 'unknown' ? 1 : b === 'unknown' ? -1 : b.localeCompare(a)));
 };
 
-// ─── Check if date is today ──────────────────────────────────────────────────
-const isToday = (dateStr: string): boolean => {
-  const today = new Date();
-  const date = new Date(dateStr);
-  return date.getFullYear() === today.getFullYear() &&
-         date.getMonth() === today.getMonth() &&
-         date.getDate() === today.getDate();
-};
-
-// ─── Check if date is yesterday ──────────────────────────────────────────────
-const isYesterday = (dateStr: string): boolean => {
-  const yesterday = new Date();
-  yesterday.setDate(yesterday.getDate() - 1);
-  const date = new Date(dateStr);
-  return date.getFullYear() === yesterday.getFullYear() &&
-         date.getMonth() === yesterday.getMonth() &&
-         date.getDate() === yesterday.getDate();
-};
-
-// ─── Get friendly date label ─────────────────────────────────────────────────
-const getDateLabel = (dateStr: string): string => {
-  if (dateStr === 'unknown') return 'Unknown Date';
-  if (isToday(dateStr)) return '📌 Today';
-  if (isYesterday(dateStr)) return '📅 Yesterday';
-  return formatDateDisplay(dateStr);
-};
-
-// ─── Get status for a group ──────────────────────────────────────────────────
-interface GroupStatus {
-  label: string;
-  color: string;
+/** Waits until typing stops before searching */
+function useDebounced<T>(value: T, ms = 350): T {
+  const [v, setV] = useState(value);
+  useEffect(() => {
+    const t = setTimeout(() => setV(value), ms);
+    return () => clearTimeout(t);
+  }, [value, ms]);
+  return v;
 }
 
-const getGroupStatus = (reportsInGroup: ServiceWeekReport[]): GroupStatus => {
-  if (reportsInGroup.every((r) => r.status === 'submitted')) {
-    return { label: 'All Submitted', color: 'bg-emerald-100 text-emerald-700 border-emerald-200' };
-  }
-  if (reportsInGroup.some((r) => r.status === 'submitted')) {
-    return { label: 'Partially Submitted', color: 'bg-amber-100 text-amber-700 border-amber-200' };
-  }
-  return { label: 'All Draft', color: 'bg-gray-100 text-gray-600 border-gray-200' };
-};
+// ── Pieces ───────────────────────────────────────────────────────────────────
+const StatusPill: React.FC<{ status: ServiceWeekStatus }> = ({ status }) => (
+  <span className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-semibold ${SERVICE_WEEK_STATUS_COLORS[status]}`}>
+    {status === 'submitted' && <FiCheckCircle className="h-3 w-3" />}
+    {SERVICE_WEEK_STATUS_LABELS[status]}
+  </span>
+);
 
-// ─── Read-only field display ──────────────────────────────────────────────────
-const ReadOnlyField: React.FC<{ label: string; value: React.ReactNode }> = ({ label, value }) => (
-  <div>
-    <label className="block text-xs font-semibold text-stone-500 mb-1">{label}</label>
-    <div className="w-full border border-stone-200 rounded-md px-3 py-2 text-sm bg-gray-50 text-gray-800 min-h-[38px]">
-      {value || <span className="text-gray-400">—</span>}
-    </div>
+const Stat: React.FC<{ label: string; value: number | null; tone?: string }> = ({ label, value, tone = 'text-stone-900' }) => (
+  <div className="rounded-xl border border-stone-200 bg-white px-4 py-3 shadow-sm">
+    <p className="text-[11px] font-semibold uppercase tracking-wide text-stone-500">{label}</p>
+    <p className={`mt-1 text-2xl font-bold tabular-nums ${tone}`}>{value === null ? '…' : value.toLocaleString('en-GB')}</p>
   </div>
 );
 
-// ─── Full report detail view (form-like layout) ─────────────────────────────
-const ReportDetailView: React.FC<{ report: ServiceWeekReport }> = ({ report }) => {
-  const cases = report.cases || [];
+const Fact: React.FC<{ label: string; value?: React.ReactNode }> = ({ label, value }) => (
+  <div>
+    <dt className="text-[11px] font-semibold uppercase tracking-wide text-stone-500">{label}</dt>
+    <dd className="mt-0.5 text-sm font-medium text-stone-900">{value || <span className="text-stone-400">—</span>}</dd>
+  </div>
+);
 
-  const fmtDate = (d?: string | null) => (d ? new Date(d).toLocaleDateString('en-GB') : null);
-
+/** The whole return, read only */
+const ReportDetail: React.FC<{ report: ServiceWeekReport }> = ({ report }) => {
+  const cases = report.cases ?? [];
   return (
-    <div className="bg-white border border-stone-200 rounded-xl p-5 space-y-6">
-      {/* Report Details */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-        <ReadOnlyField label="Station" value={report.station} />
-        <ReadOnlyField label="Division" value={report.division} />
-        <ReadOnlyField label="Judge Name" value={report.judge_name} />
-      </div>
+    <div className="space-y-5 rounded-xl border border-stone-200 bg-white p-5">
+      <dl className="grid grid-cols-2 gap-x-6 gap-y-4 md:grid-cols-4">
+        <Fact label="Station" value={report.station} />
+        <Fact label="Division" value={report.division} />
+        <Fact label="Judge" value={report.judge_name} />
+        <Fact label="Report date" value={shortDay(report.date)} />
+      </dl>
 
-      {/* Dates */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-        <ReadOnlyField label="Report Date" value={fmtDate(report.date)} />
-      </div>
-
-      {/* Cases Table */}
       <div>
-        <h4 className="text-xs font-semibold uppercase tracking-wide text-[#9C7A1E] mb-2">
-          Cases ({cases.length})
-        </h4>
-        <div className="overflow-x-auto border border-[#1E4620]/20 rounded-lg">
+        <p className="mb-2 text-[11px] font-bold uppercase tracking-wide text-[#9C7A1E]">Cases ({cases.length})</p>
+        <div className="overflow-x-auto rounded-lg border border-stone-200">
           <table className="w-full text-sm">
-            <thead className="bg-[#1E4620]">
+            <thead className="bg-stone-50 text-left text-[11px] font-semibold uppercase tracking-wide text-stone-500">
               <tr>
-                <th className="px-3 py-3 text-left text-xs font-bold uppercase tracking-wide text-white">Serial No.</th>
-                <th className="px-3 py-3 text-left text-xs font-bold uppercase tracking-wide text-white">Case Number</th>
-                <th className="px-3 py-3 text-left text-xs font-bold uppercase tracking-wide text-white">Cause - Listed Activity</th>
-                <th className="px-3 py-3 text-left text-xs font-bold uppercase tracking-wide text-white">Outcome</th>
-                <th className="px-3 py-3 text-left text-xs font-bold uppercase tracking-wide text-white">Remarks</th>
+                <th className="w-12 px-3 py-2">#</th>
+                <th className="px-3 py-2">Case number</th>
+                <th className="px-3 py-2">Cause-listed activity</th>
+                <th className="px-3 py-2">Outcome</th>
+                <th className="px-3 py-2">Remarks</th>
               </tr>
             </thead>
-            <tbody>
+            <tbody className="divide-y divide-stone-100">
               {cases.length === 0 ? (
-                <tr>
-                  <td colSpan={5} className="px-3 py-4 text-center text-gray-400 text-sm border border-[#d6d3c4]">
-                    No cases recorded
-                  </td>
-                </tr>
+                <tr><td colSpan={5} className="px-3 py-4 text-center text-stone-400">No cases recorded</td></tr>
               ) : (
                 cases.map((c, i) => (
-                  <tr
-                    key={i}
-                    className={i % 2 === 0 ? 'bg-[#f4f6f2]' : 'bg-white'}
-                  >
-                    <td className="px-3 py-2.5 text-gray-800 border border-[#d6d3c4]">{c.serial_number}</td>
-                    <td className="px-3 py-2.5 text-gray-900 font-medium border border-[#d6d3c4]">{c.case_number}</td>
-                    <td className="px-3 py-2.5 text-gray-800 border border-[#d6d3c4]">{c.cause_listed_activity}</td>
-                    <td className="px-3 py-2.5 text-gray-800 border border-[#d6d3c4]">{c.outcome}</td>
-                    <td className="px-3 py-2.5 text-gray-600 border border-[#d6d3c4]">{c.remarks || '—'}</td>
+                  <tr key={i} className="odd:bg-white even:bg-stone-50/60">
+                    <td className="px-3 py-2 tabular-nums text-stone-500">{c.serial_number}</td>
+                    <td className="px-3 py-2 font-medium text-stone-900">{c.case_number}</td>
+                    <td className="px-3 py-2 text-stone-700">{c.cause_listed_activity}</td>
+                    <td className="px-3 py-2 capitalize text-stone-700">{c.outcome}</td>
+                    <td className="px-3 py-2 text-stone-500">{c.remarks || '—'}</td>
                   </tr>
                 ))
               )}
@@ -189,362 +155,340 @@ const ReportDetailView: React.FC<{ report: ServiceWeekReport }> = ({ report }) =
         </div>
       </div>
 
-      {/* Prepared By - only this remains, removed DR Name and Signing */}
-      <div>
-        <h4 className="text-xs font-semibold uppercase tracking-wide text-[#9C7A1E] mb-2">Prepared By</h4>
-        <div className="p-3 border border-stone-200 rounded-lg bg-gray-50/50 max-w-md">
-          <div className="space-y-2 text-sm">
-            <div><span className="text-gray-500">Name:</span> {report.prepared_by || '—'}</div>
-            <div><span className="text-gray-500">Designation:</span> {report.prepared_designation || '—'}</div>
-            <div><span className="text-gray-500">Date:</span> {fmtDate(report.prepared_date) || '—'}</div>
-          </div>
-        </div>
-      </div>
+      <dl className="grid grid-cols-2 gap-x-6 gap-y-4 border-t border-stone-100 pt-4 md:grid-cols-4">
+        <Fact label="Prepared by" value={report.prepared_by} />
+        <Fact label="Designation" value={report.prepared_designation} />
+        <Fact label="Prepared on" value={report.prepared_date ? shortDay(report.prepared_date) : null} />
+        <Fact label="Submitted" value={report.submitted_at ? shortDay(report.submitted_at) : null} />
+      </dl>
     </div>
   );
 };
 
+// ── Page ─────────────────────────────────────────────────────────────────────
 const ServiceWeekPage: React.FC = () => {
   const dispatch = useDispatch<AppDispatch>();
   const navigate = useNavigate();
-
   const reports = useSelector(selectAllReports);
   const isLoading = useSelector(selectIsLoading);
   const isSubmitting = useSelector(selectIsSubmitting);
   const error = useSelector(selectError);
   const pagination = useSelector(selectPagination);
 
-  const [selectedStatus, setSelectedStatus] = useState<ServiceWeekStatus | 'all'>('all');
-  const [searchStation, setSearchStation] = useState('');
-  const [searchJudge, setSearchJudge] = useState('');
-  const [currentPage, setCurrentPage] = useState(1);
-  const [limit] = useState(20);
-  const [expandedGroups, setExpandedGroups] = useState<Record<string, boolean>>({});
-  const [expandedReportId, setExpandedReportId] = useState<string | null>(null);
+  const [status, setStatus] = useState<ServiceWeekStatus | 'all'>('all');
+  const [station, setStation] = useState('');
+  const [judge, setJudge] = useState('');
+  const [page, setPage] = useState(1);
+  const [openId, setOpenId] = useState<string | null>(null);
+  const [counts, setCounts] = useState<{ all: number; draft: number; submitted: number } | null>(null);
+  const [reloadKey, setReloadKey] = useState(0);
 
+  const stationQ = useDebounced(station.trim());
+  const judgeQ = useDebounced(judge.trim());
+
+  // The returns for the current filters and page
   useEffect(() => {
-    const filterParams: ServiceWeekFilters = {
-      limit,
-      offset: (currentPage - 1) * limit,
+    const f: ServiceWeekFilters = { limit: PAGE_SIZE, offset: (page - 1) * PAGE_SIZE };
+    if (status !== 'all') f.status = status;
+    if (stationQ) f.station = stationQ;
+    if (judgeQ) f.judge_name = judgeQ;
+    dispatch(setFilters(f));
+    dispatch(fetchReports(f));
+  }, [dispatch, status, stationQ, judgeQ, page, reloadKey]);
+
+  // Totals for the station and judge searches, whatever the status tab
+  useEffect(() => {
+    let live = true;
+    const total = async (s?: ServiceWeekStatus) => {
+      const { data } = await axiosClient.get('/service-week/reports', {
+        params: { limit: 1, offset: 0, status: s, station: stationQ || undefined, judge_name: judgeQ || undefined },
+      });
+      return Number(data?.data?.total ?? 0);
     };
+    Promise.all([total(), total('draft'), total('submitted')])
+      .then(([all, draft, submitted]) => live && setCounts({ all, draft, submitted }))
+      .catch(() => live && setCounts(null));
+    return () => { live = false; };
+  }, [stationQ, judgeQ, reloadKey]);
 
-    if (selectedStatus !== 'all') filterParams.status = selectedStatus;
-    if (searchStation) filterParams.station = searchStation;
-    if (searchJudge) filterParams.judge_name = searchJudge;
+  const days = useMemo(() => groupByDay(reports), [reports]);
+  const filtered = status !== 'all' || stationQ || judgeQ;
 
-    dispatch(setFilters(filterParams));
-    dispatch(fetchReports(filterParams));
-  }, [dispatch, selectedStatus, searchStation, searchJudge, currentPage, limit]);
-
-  // ─── Group reports by day ──────────────────────────────────────────────────
-  const groupedReports = useMemo(() => groupReportsByDay(reports), [reports]);
-
-  const handleDelete = async (id: string) => {
-    if (!confirm('Are you sure you want to delete this report?')) return;
+  const handleSubmit = async (r: ServiceWeekReport) => {
+    if (!window.confirm(`Submit the return for ${r.station}${r.judge_name ? ` (${r.judge_name})` : ''}? It cannot be changed after it is submitted.`)) return;
     try {
-      await dispatch(deleteReport(id)).unwrap();
+      await dispatch(submitReport(r.id)).unwrap();
+      toast.success('Return submitted');
+      setReloadKey((k) => k + 1);
     } catch (err) {
-      console.error('Failed to delete:', err);
+      toast.error(typeof err === 'string' ? err : 'Could not submit the return');
     }
   };
 
-  const handleSubmit = async (id: string) => {
-    if (!confirm('Submit this report? It cannot be edited after submission.')) return;
+  const handlePdf = async (r: ServiceWeekReport) => {
+    const t = toast.loading('Preparing the PDF…');
     try {
-      await dispatch(submitReport(id)).unwrap();
-      alert('✅ Report submitted successfully!');
-    } catch (err) {
-      console.error('Failed to submit:', err);
-      alert(`❌ ${typeof err === 'string' ? err : 'Failed to submit the report'}`);
+      const blob = await dispatch(generatePDF(r.id)).unwrap();
+      downloadFile(blob, `service-week-${r.station.replace(/[^\w-]+/g, '-')}-${dayKeyOf(r.date)}.pdf`);
+      toast.success('PDF downloaded', { id: t });
+    } catch {
+      toast.error('Could not make the PDF', { id: t });
     }
   };
 
-  const handleDownloadPDF = async (id: string, station: string) => {
-    try {
-      const blob = await dispatch(generatePDF(id)).unwrap();
-      const timestamp = getTimestamp();
-      downloadFile(blob, `service-week-${station}-${timestamp}.pdf`);
-    } catch (err) {
-      console.error('Failed to download PDF:', err);
-      alert('❌ Failed to download PDF');
-    }
+  const resetFilters = () => {
+    setStatus('all');
+    setStation('');
+    setJudge('');
+    setPage(1);
   };
-
-  const handlePageChange = (newPage: number) => {
-    setCurrentPage(newPage);
-  };
-
-  const toggleGroup = (dayKey: string) => {
-    setExpandedGroups((prev) => ({
-      ...prev,
-      [dayKey]: !prev[dayKey],
-    }));
-  };
-
-  const toggleReport = (id: string) => {
-    setExpandedReportId((prev) => (prev === id ? null : id));
-  };
-
-  if (isLoading && reports.length === 0) {
-    return (
-      <div className="flex justify-center items-center h-64">
-        <div className="text-[#163328] font-medium animate-pulse">Loading reports...</div>
-      </div>
-    );
-  }
 
   return (
-    <div className="min-h-screen bg-gray-50 p-4 sm:p-6">
-      <div className="max-w-7xl mx-auto space-y-6">
-        {/* Header Banner */}
-        <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center bg-[#163328] p-5 sm:p-6 rounded-2xl shadow-sm text-white gap-4">
-          <div>
-            <h2 className="text-2xl font-bold font-serif tracking-tight text-[#C48B28]">Service Week Reports</h2>
-            <p className="text-emerald-100/80 text-sm mt-1">Manage and submit your daily service week case returns</p>
-          </div>
+    <div className="space-y-5">
+      {/* Title */}
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <h2 className="font-serif text-2xl font-bold text-[#163328]">Reports</h2>
+          <p className="text-sm text-stone-500">Daily service week case returns, newest first. Open a row to see the whole return.</p>
         </div>
+        <button
+          type="button"
+          onClick={() => navigate('/staff/service-week/new')}
+          className="hidden items-center gap-1.5 rounded-lg bg-[#163328] px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-[#0f241c] sm:inline-flex"
+        >
+          <FiPlus className="h-4 w-4" /> New return
+        </button>
+      </div>
 
-        {/* Error Banner */}
-        {error && (
-          <div className="p-4 bg-red-50 border border-red-200 text-red-700 rounded-xl">
-            {error}
-          </div>
-        )}
+      {/* Totals */}
+      <div className="grid grid-cols-3 gap-3">
+        <Stat label={stationQ || judgeQ ? 'Returns found' : 'All returns'} value={counts?.all ?? null} />
+        <Stat label="Submitted" value={counts?.submitted ?? null} tone="text-emerald-700" />
+        <Stat label="Drafts" value={counts?.draft ?? null} tone="text-amber-700" />
+      </div>
 
-        {/* Filters Bar */}
-        <div className="flex flex-wrap items-center gap-3 bg-white p-4 rounded-xl shadow-sm border border-gray-200">
-          <select
-            value={selectedStatus}
-            onChange={(e) => setSelectedStatus(e.target.value as ServiceWeekStatus | 'all')}
-            className="px-3 py-2 border border-gray-200 rounded-lg text-sm text-gray-700 focus:ring-2 focus:ring-[#C48B28] focus:border-transparent outline-none bg-gray-50"
-          >
-            {STATUS_OPTIONS.map((opt) => (
-              <option key={opt.value} value={opt.value}>{opt.label}</option>
-            ))}
-          </select>
-
-          <div className="relative flex-1 min-w-[150px]">
-            <FiSearch className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 w-4 h-4" />
-            <input
-              type="text"
-              placeholder="Search station..."
-              value={searchStation}
-              onChange={(e) => setSearchStation(e.target.value)}
-              className="w-full pl-9 pr-3 py-2 border border-gray-200 rounded-lg text-sm text-gray-700 focus:ring-2 focus:ring-[#C48B28] focus:border-transparent outline-none bg-gray-50"
-            />
-          </div>
-
-          <div className="relative flex-1 min-w-[150px]">
-            <FiSearch className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 w-4 h-4" />
-            <input
-              type="text"
-              placeholder="Search..."
-              value={searchJudge}
-              onChange={(e) => setSearchJudge(e.target.value)}
-              className="w-full pl-9 pr-3 py-2 border border-gray-200 rounded-lg text-sm text-gray-700 focus:ring-2 focus:ring-[#C48B28] focus:border-transparent outline-none bg-gray-50"
-            />
-          </div>
-
-          <span className="text-sm text-gray-500 font-medium ml-auto">
-            Showing {reports.length} of {pagination.total} report(s)
-          </span>
+      {/* Filters */}
+      <div className="flex flex-wrap items-center gap-3 rounded-xl border border-stone-200 bg-white p-3 shadow-sm">
+        <div className="inline-flex rounded-lg bg-stone-100 p-1" role="tablist" aria-label="Status">
+          {STATUS_TABS.map((t) => (
+            <button
+              key={t.value}
+              type="button"
+              role="tab"
+              aria-selected={status === t.value}
+              onClick={() => { setStatus(t.value); setPage(1); }}
+              className={`rounded-md px-3 py-1.5 text-sm font-semibold transition-colors ${
+                status === t.value ? 'bg-white text-[#163328] shadow-sm' : 'text-stone-500 hover:text-stone-800'
+              }`}
+            >
+              {t.label}
+            </button>
+          ))}
         </div>
-
-        {/* ─── Grouped Reports by Day ──────────────────────────────────────── */}
-        <div className="space-y-4">
-          {Object.keys(groupedReports).length === 0 ? (
-            <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-12 text-center">
-              <div className="flex flex-col items-center gap-2">
-              </div>
-            </div>
-          ) : (
-            Object.entries(groupedReports).map(([dayKey, dayReports]) => {
-              const isExpanded = expandedGroups[dayKey] !== false; // Default to expanded
-              const groupStatus = getGroupStatus(dayReports);
-              const totalCases = dayReports.reduce((sum, r) => sum + (r.cases?.length || 0), 0);
-              const dateLabel = getDateLabel(dayKey);
-
-              return (
-                <div key={dayKey} className="bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden">
-                  {/* Group Header - Daily */}
-                  <div
-                    className="flex flex-wrap items-center gap-3 px-4 sm:px-6 py-3 bg-gradient-to-r from-gray-50 to-white border-b border-gray-100 cursor-pointer hover:bg-gray-100/70 transition-colors"
-                    onClick={() => toggleGroup(dayKey)}
-                  >
-                    <div className="flex items-center gap-3 flex-1 min-w-[200px]">
-                      <div className={`w-10 h-10 rounded-full flex items-center justify-center flex-shrink-0 ${
-                        isToday(dayKey) ? 'bg-emerald-100 text-emerald-700' : 'bg-[#163328]/10 text-[#163328]'
-                      }`}>
-                        <FiCalendar className="w-5 h-5" />
-                      </div>
-                      <div>
-                        <div className="font-semibold text-gray-800">
-                          {dateLabel}
-                          {isToday(dayKey) && (
-                            <span className="ml-2 inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-emerald-100 text-emerald-700">
-                              Active
-                            </span>
-                          )}
-                        </div>
-                        <div className="text-xs text-gray-400">
-                          {dayReports.length} report{dayReports.length > 1 ? 's' : ''} · {totalCases} case{totalCases !== 1 ? 's' : ''}
-                          {dayKey !== 'unknown' && (
-                            <span className="ml-2 text-gray-300">· {new Date(dayKey).toLocaleDateString('en-GB', { weekday: 'short' })}</span>
-                          )}
-                        </div>
-                      </div>
-                    </div>
-
-                    <div className="flex items-center gap-3">
-                      <span className={`inline-flex items-center px-2.5 py-0.5 text-xs font-medium rounded-full border ${groupStatus.color}`}>
-                        {groupStatus.label}
-                      </span>
-                      <button
-                        className="text-gray-400 hover:text-gray-600 transition-colors p-1"
-                        onClick={(e) => { e.stopPropagation(); toggleGroup(dayKey); }}
-                      >
-                        <svg
-                          className={`w-5 h-5 transition-transform duration-200 ${isExpanded ? 'rotate-180' : ''}`}
-                          fill="none"
-                          viewBox="0 0 24 24"
-                          stroke="currentColor"
-                          strokeWidth="2"
-                        >
-                          <path strokeLinecap="round" strokeLinejoin="round" d="M19 9l-7 7-7-7" />
-                        </svg>
-                      </button>
-                    </div>
-                  </div>
-
-                  {/* Group Body */}
-                  {isExpanded && (
-                    <div className="divide-y divide-gray-100">
-                      {dayReports.map((report) => {
-                        const isReportExpanded = expandedReportId === report.id;
-
-                        return (
-                          <div key={report.id}>
-                            {/* Report Row */}
-                            <div className="flex flex-wrap items-center gap-3 px-4 py-3 hover:bg-amber-50/40 transition-colors">
-                              <div className="flex-1 min-w-[120px]">
-                                <div className="font-semibold text-gray-900">{report.station}</div>
-                                {report.division && (
-                                  <div className="text-gray-400 text-xs">{report.division}</div>
-                                )}
-                              </div>
-                              <div className="min-w-[100px] text-gray-700 font-medium">{report.judge_name}</div>
-                              <div className="min-w-[40px] text-center">
-                                <span className="inline-flex items-center justify-center w-8 h-8 bg-[#163328]/10 text-[#163328] font-semibold rounded-full">
-                                  {report.cases?.length || 0}
-                                </span>
-                              </div>
-                              <div>
-                                <span className={`inline-flex items-center gap-1.5 px-3 py-1 text-xs font-semibold rounded-full ${SERVICE_WEEK_STATUS_COLORS[report.status]}`}>
-                                  {report.status === 'submitted' && <FiCheckCircle className="w-3 h-3" />}
-                                  {SERVICE_WEEK_STATUS_LABELS[report.status]}
-                                </span>
-                              </div>
-                              <div className="flex items-center gap-1.5 ml-auto">
-                                {/* View Details - expands to show full form */}
-                                <button
-                                  onClick={() => toggleReport(report.id)}
-                                  className="inline-flex items-center gap-1 px-2.5 py-1 bg-[#163328] text-white text-xs font-medium rounded-lg hover:bg-[#0f241c] transition-colors"
-                                >
-                                  <FiEye className="w-3.5 h-3.5" />
-                                  {isReportExpanded ? 'Hide Details' : 'View Details'}
-                                  {isReportExpanded ? <FiChevronUp className="w-3.5 h-3.5" /> : <FiChevronDown className="w-3.5 h-3.5" />}
-                                </button>
-
-                                {/* Edit - only for draft */}
-                                {report.status === 'draft' && (
-                                  <button
-                                    onClick={() => navigate(`/staff/service-week/${report.id}/edit`)}
-                                    className="p-1.5 text-amber-600 hover:bg-amber-50 rounded-lg transition-colors"
-                                    title="Edit"
-                                  >
-                                    <FiEdit2 className="w-4 h-4" />
-                                  </button>
-                                )}
-
-                                {/* Submit - only for draft */}
-                                {report.status === 'draft' && (
-                                  <button
-                                    onClick={() => handleSubmit(report.id)}
-                                    disabled={isSubmitting}
-                                    className="p-1.5 text-emerald-600 hover:bg-emerald-50 rounded-lg transition-colors disabled:opacity-50"
-                                    title="Submit"
-                                  >
-                                    <FiCheckCircle className="w-4 h-4" />
-                                  </button>
-                                )}
-
-                                {/* Delete - only for draft */}
-                                {report.status === 'draft' && (
-                                  <button
-                                    onClick={() => handleDelete(report.id)}
-                                    className="p-1.5 text-red-600 hover:bg-red-50 rounded-lg transition-colors"
-                                    title="Delete"
-                                  >
-                                    <FiTrash2 className="w-4 h-4" />
-                                  </button>
-                                )}
-
-                                {/* Download PDF - always available */}
-                                <button
-                                  onClick={() => handleDownloadPDF(report.id, report.station)}
-                                  className="p-1.5 text-[#C48B28] hover:bg-[#C48B28]/10 rounded-lg transition-colors"
-                                  title="Download PDF"
-                                >
-                                  <FiDownload className="w-4 h-4" />
-                                </button>
-                              </div>
-                            </div>
-
-                            {/* Expanded Report Detail View - shows all fields like a form */}
-                            {isReportExpanded && (
-                              <div className="px-4 py-4 bg-gray-50 border-t border-gray-200">
-                                <ReportDetailView report={report} />
-                              </div>
-                            )}
-                          </div>
-                        );
-                      })}
-                    </div>
-                  )}
-                </div>
-              );
-            })
-          )}
-        </div>
-
-        {/* Pagination */}
-        {pagination.totalPages > 1 && (
-          <div className="flex flex-col sm:flex-row items-center justify-between gap-4 bg-white rounded-xl shadow-sm border border-gray-200 px-4 sm:px-6 py-3">
-            <div className="text-sm text-gray-500 font-medium">
-              Page {pagination.page} of {pagination.totalPages}
-            </div>
-            <div className="flex items-center gap-2">
-              <button
-                onClick={() => handlePageChange(pagination.page - 1)}
-                disabled={pagination.page <= 1}
-                className="px-4 py-1.5 text-sm font-medium border border-gray-200 rounded-lg hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed text-gray-700 transition-colors"
-              >
-                Previous
-              </button>
-              <span className="px-3 py-1.5 text-sm font-medium bg-[#163328] text-white rounded-lg">
-                {pagination.page}
-              </span>
-              <button
-                onClick={() => handlePageChange(pagination.page + 1)}
-                disabled={pagination.page >= pagination.totalPages}
-                className="px-4 py-1.5 text-sm font-medium border border-gray-200 rounded-lg hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed text-gray-700 transition-colors"
-              >
-                Next
-              </button>
-            </div>
-          </div>
+        <label className="relative min-w-[11rem] flex-1">
+          <span className="sr-only">Search by station</span>
+          <FiSearch className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-stone-400" />
+          <input
+            value={station}
+            onChange={(e) => { setStation(e.target.value); setPage(1); }}
+            placeholder="Search by station"
+            className="w-full rounded-lg border border-stone-200 bg-stone-50 py-2 pl-9 pr-3 text-sm outline-none focus:border-transparent focus:ring-2 focus:ring-[#C48B28]"
+          />
+        </label>
+        <label className="relative min-w-[11rem] flex-1">
+          <span className="sr-only">Search by judge</span>
+          <FiSearch className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-stone-400" />
+          <input
+            value={judge}
+            onChange={(e) => { setJudge(e.target.value); setPage(1); }}
+            placeholder="Search by judge"
+            className="w-full rounded-lg border border-stone-200 bg-stone-50 py-2 pl-9 pr-3 text-sm outline-none focus:border-transparent focus:ring-2 focus:ring-[#C48B28]"
+          />
+        </label>
+        {filtered && (
+          <button type="button" onClick={resetFilters} className="inline-flex items-center gap-1 text-sm font-medium text-stone-500 hover:text-stone-800">
+            <FiX className="h-4 w-4" /> Clear
+          </button>
         )}
       </div>
+
+      {error && <div className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">{error}</div>}
+
+      {/* Returns by day */}
+      {isLoading && reports.length === 0 ? (
+        <div className="rounded-xl border border-stone-200 bg-white p-12 text-center text-sm text-stone-500">Loading returns…</div>
+      ) : days.length === 0 ? (
+        <div className="rounded-xl border border-dashed border-stone-300 bg-white p-12 text-center">
+          <FiFileText className="mx-auto h-8 w-8 text-stone-300" />
+          <p className="mt-2 font-semibold text-stone-700">{filtered ? 'No returns match these filters' : 'No returns yet'}</p>
+          <p className="text-sm text-stone-500">{filtered ? 'Try another station or judge, or clear the filters.' : 'Start with "New return".'}</p>
+        </div>
+      ) : (
+        <div className={`space-y-4 ${isLoading ? 'opacity-60' : ''}`}>
+          {days.map(([key, list]) => {
+            const cases = list.reduce((n, r) => n + (r.cases?.length ?? 0), 0);
+            const submitted = list.filter((r) => r.status === 'submitted').length;
+            const badge = dayBadge(key);
+            return (
+              <section key={key} className="overflow-hidden rounded-xl border border-stone-200 bg-white shadow-sm">
+                <header className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-stone-100 bg-stone-50/80 px-4 py-2.5">
+                  <h3 className="font-semibold text-stone-900">{key === 'unknown' ? 'No report date' : longDay(key)}</h3>
+                  {badge && <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[11px] font-semibold text-emerald-700">{badge}</span>}
+                  <span className="ml-auto text-xs text-stone-500">
+                    {list.length} return{list.length === 1 ? '' : 's'} · {cases} case{cases === 1 ? '' : 's'} · {submitted} of {list.length} submitted
+                  </span>
+                </header>
+                {/* Phones: one card per return */}
+                <ul className="divide-y divide-stone-100 md:hidden">
+                  {list.map((r) => {
+                    const open = openId === r.id;
+                    return (
+                      <li key={r.id} className={open ? "bg-amber-50/40" : ""}>
+                        <button type="button" onClick={() => setOpenId(open ? null : r.id)} className="flex w-full items-start gap-3 px-4 py-3 text-left">
+                          <div className="min-w-0 flex-1">
+                            <p className="font-semibold text-stone-900">{r.station}</p>
+                            {r.division && <p className="text-xs text-stone-500">{r.division}</p>}
+                            <p className="mt-1 text-sm text-stone-700">{r.judge_name || "No judge yet"}</p>
+                            <p className="text-xs text-stone-500">Prepared by {r.prepared_by || "—"}</p>
+                          </div>
+                          <div className="flex shrink-0 flex-col items-end gap-1.5">
+                            <StatusPill status={r.status} />
+                            <span className="text-xs text-stone-500"><b className="text-stone-900">{r.cases?.length ?? 0}</b> case{(r.cases?.length ?? 0) === 1 ? "" : "s"}</span>
+                          </div>
+                        </button>
+                        <div className="flex items-center gap-2 px-4 pb-3">
+                          {r.status === "draft" && (
+                            <>
+                              <button type="button" onClick={() => navigate(`/staff/service-week/${r.id}/edit`)} className="inline-flex items-center gap-1 rounded-lg border border-amber-200 px-3 py-1.5 text-xs font-semibold text-amber-700">
+                                <FiEdit2 className="h-3.5 w-3.5" /> Edit
+                              </button>
+                              <button type="button" onClick={() => void handleSubmit(r)} disabled={isSubmitting} className="inline-flex items-center gap-1 rounded-lg border border-emerald-200 px-3 py-1.5 text-xs font-semibold text-emerald-700 disabled:opacity-50">
+                                <FiCheckCircle className="h-3.5 w-3.5" /> Submit
+                              </button>
+                            </>
+                          )}
+                          <button type="button" onClick={() => void handlePdf(r)} className="ml-auto inline-flex items-center gap-1 rounded-lg px-2 py-1.5 text-xs font-semibold text-[#9C7A1E]">
+                            <FiDownload className="h-3.5 w-3.5" /> PDF
+                          </button>
+                        </div>
+                        {open && <div className="px-3 pb-3"><ReportDetail report={r} /></div>}
+                      </li>
+                    );
+                  })}
+                </ul>
+                <div className="hidden overflow-x-auto md:block">
+                  <table className="w-full text-sm">
+                    <thead className="text-left text-[11px] font-semibold uppercase tracking-wide text-stone-500">
+                      <tr className="border-b border-stone-100">
+                        <th className="w-8 px-2 py-2" />
+                        <th className="px-3 py-2">Station</th>
+                        <th className="px-3 py-2">Judge</th>
+                        <th className="px-3 py-2">Prepared by</th>
+                        <th className="px-3 py-2 text-right">Cases</th>
+                        <th className="px-3 py-2">Status</th>
+                        <th className="px-3 py-2 text-right">Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {list.map((r) => {
+                        const open = openId === r.id;
+                        return (
+                          <React.Fragment key={r.id}>
+                            <tr
+                              className={`cursor-pointer border-b border-stone-100 last:border-0 ${open ? 'bg-amber-50/50' : 'hover:bg-stone-50'}`}
+                              onClick={() => setOpenId(open ? null : r.id)}
+                            >
+                              <td className="px-2 py-3 text-stone-400">
+                                {open ? <FiChevronDown className="h-4 w-4" /> : <FiChevronRight className="h-4 w-4" />}
+                              </td>
+                              <td className="px-3 py-3">
+                                <p className="font-semibold text-stone-900">{r.station}</p>
+                                {r.division && <p className="text-xs text-stone-500">{r.division}</p>}
+                              </td>
+                              <td className="px-3 py-3 text-stone-800">{r.judge_name || <span className="text-stone-400">—</span>}</td>
+                              <td className="px-3 py-3 text-stone-600">{r.prepared_by || <span className="text-stone-400">—</span>}</td>
+                              <td className="px-3 py-3 text-right font-semibold tabular-nums text-stone-900">{r.cases?.length ?? 0}</td>
+                              <td className="px-3 py-3"><StatusPill status={r.status} /></td>
+                              <td className="px-3 py-3" onClick={(e) => e.stopPropagation()}>
+                                <div className="flex items-center justify-end gap-1">
+                                  {r.status === 'draft' && (
+                                    <>
+                                      <button
+                                        type="button"
+                                        onClick={() => navigate(`/staff/service-week/${r.id}/edit`)}
+                                        title="Edit"
+                                        className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-semibold text-amber-700 hover:bg-amber-50"
+                                      >
+                                        <FiEdit2 className="h-3.5 w-3.5" /> Edit
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => void handleSubmit(r)}
+                                        disabled={isSubmitting}
+                                        title="Submit"
+                                        className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-semibold text-emerald-700 hover:bg-emerald-50 disabled:opacity-50"
+                                      >
+                                        <FiCheckCircle className="h-3.5 w-3.5" /> Submit
+                                      </button>
+                                    </>
+                                  )}
+                                  <button
+                                    type="button"
+                                    onClick={() => void handlePdf(r)}
+                                    title="Download PDF"
+                                    aria-label="Download PDF"
+                                    className="rounded-md p-1.5 text-[#9C7A1E] hover:bg-[#C48B28]/10"
+                                  >
+                                    <FiDownload className="h-4 w-4" />
+                                  </button>
+                                </div>
+                              </td>
+                            </tr>
+                            {open && (
+                              <tr className="border-b border-stone-100 bg-stone-50">
+                                <td colSpan={7} className="px-4 py-4">
+                                  <ReportDetail report={r} />
+                                </td>
+                              </tr>
+                            )}
+                          </React.Fragment>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              </section>
+            );
+          })}
+        </div>
+      )}
+
+      {/* Pages */}
+      {pagination.totalPages > 1 && (
+        <div className="flex items-center justify-between gap-3 rounded-xl border border-stone-200 bg-white px-4 py-3 shadow-sm">
+          <p className="text-sm text-stone-500">
+            Page {pagination.page} of {pagination.totalPages} · {pagination.total} return{pagination.total === 1 ? '' : 's'}
+          </p>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setPage((p) => Math.max(1, p - 1))}
+              disabled={pagination.page <= 1}
+              className="rounded-lg border border-stone-200 px-3 py-1.5 text-sm font-medium text-stone-700 hover:bg-stone-50 disabled:opacity-40"
+            >
+              Previous
+            </button>
+            <button
+              type="button"
+              onClick={() => setPage((p) => p + 1)}
+              disabled={pagination.page >= pagination.totalPages}
+              className="rounded-lg border border-stone-200 px-3 py-1.5 text-sm font-medium text-stone-700 hover:bg-stone-50 disabled:opacity-40"
+            >
+              Next
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

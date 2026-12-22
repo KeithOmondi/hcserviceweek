@@ -2,7 +2,9 @@
 
 import React, { useState, useEffect } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
-import { useNavigate, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams } from 'react-router-dom';
+import { toast } from 'react-hot-toast';
+import { FiArrowLeft, FiPlus, FiSave, FiSend, FiTrash2 } from 'react-icons/fi';
 import {
   createReport,
   updateReport,
@@ -154,6 +156,7 @@ const ServiceWeekFormInner: React.FC<{
   const error = useSelector(selectError);
 
   const [formData, setFormData] = useState<ServiceWeekFormValues>(() => initialValues);
+  const [problems, setProblems] = useState<string[]>([]);
   // Which rows have "Other" chosen, so their text box shows (one entry per case row, in the same order)
   const [isOtherSelected, setIsOtherSelected] = useState<boolean[]>(() => initialValues.cases.map((c) => isOtherOutcome(c.outcome)));
 
@@ -224,8 +227,11 @@ const ServiceWeekFormInner: React.FC<{
       });
     }
 
+    setProblems([]);
     if (errors.length > 0) {
-      alert(`Please fix the following:\n\n${errors.slice(0, 12).join('\n')}${errors.length > 12 ? '\n…and more' : ''}`);
+      setProblems(errors);
+      toast.error(errors.length === 1 ? errors[0] : `${errors.length} things to fix before submitting`);
+      window.scrollTo({ top: 0, behavior: 'smooth' });
       return;
     }
     if (!asDraft && !window.confirm('Submit this report? It cannot be edited after submission.')) return;
@@ -258,10 +264,10 @@ const ServiceWeekFormInner: React.FC<{
       } else {
         await dispatch(createReport({ ...payload, saveAsDraft: asDraft })).unwrap();
       }
-      alert(asDraft ? '✅ Draft saved' : '✅ Report submitted');
+      toast.success(asDraft ? 'Draft saved' : 'Return submitted');
       navigate('/staff/service-week');
     } catch (err) {
-      alert(`❌ ${typeof err === 'string' ? err : 'Failed to save the report'}`);
+      toast.error(typeof err === 'string' ? err : 'Could not save the return');
     }
   };
 
@@ -271,237 +277,236 @@ const ServiceWeekFormInner: React.FC<{
     void save(true);
   };
 
+  const label = 'mb-1 block text-xs font-semibold text-stone-700';
+  const input =
+    'w-full rounded-lg border border-stone-300 bg-white px-3 py-2 text-sm outline-none focus:border-transparent focus:ring-2 focus:ring-[#C48B28]';
+  const cell =
+    'w-full rounded-md border border-stone-300 bg-white px-2 py-1.5 text-sm outline-none focus:border-transparent focus:ring-2 focus:ring-[#C48B28]';
+  const filledCases = formData.cases.filter((c) => c.case_number.trim()).length;
+
   return (
-    <form id="serviceWeekForm" onSubmit={handleSubmit} noValidate className="max-w-5xl mx-auto space-y-6">
-      <div className="bg-white border border-stone-200 rounded-xl shadow-sm p-6">
-        <h2 className="text-lg font-bold text-[#1E4620] mb-4">
-          {isEdit ? 'Edit Service Week Report' : 'DAILY SERVICE WEEK RETURN FORM'}
+    <form id="serviceWeekForm" onSubmit={handleSubmit} noValidate className="mx-auto max-w-5xl space-y-5 pb-24">
+      {/* Title */}
+      <div>
+        <Link to="/staff/service-week" className="inline-flex items-center gap-1 text-sm font-medium text-stone-500 hover:text-stone-800">
+          <FiArrowLeft className="h-4 w-4" /> Reports
+        </Link>
+        <h2 className="mt-1 font-serif text-2xl font-bold text-[#163328]">
+          {isEdit ? 'Edit draft return' : 'New service week return'}
         </h2>
+        <p className="text-sm text-stone-500">
+          Save a draft at any time. Submit when the day's cases are complete: a submitted return cannot be changed.
+        </p>
+      </div>
 
-        {error && (
-          <div className="p-3 bg-red-50 border border-red-200 text-red-700 rounded-lg text-sm mb-4">
-            {error}
-          </div>
-        )}
+      {(problems.length > 0 || error) && (
+        <div className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-800" role="alert">
+          {error && <p className="font-medium">{error}</p>}
+          {problems.length > 0 && (
+            <>
+              <p className="font-semibold">Before submitting, please fix:</p>
+              <ul className="mt-1 list-disc space-y-0.5 pl-5">
+                {problems.slice(0, 12).map((p) => <li key={p}>{p}</li>)}
+                {problems.length > 12 && <li>…and {problems.length - 12} more</li>}
+              </ul>
+            </>
+          )}
+        </div>
+      )}
 
-        {/* Report Details */}
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-6">
+      {/* Court and judge */}
+      <section className="rounded-xl border border-stone-200 bg-white p-5 shadow-sm">
+        <h3 className="mb-4 text-[11px] font-bold uppercase tracking-wide text-[#9C7A1E]">Court and judge</h3>
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
           <div>
-            <label className="block text-xs font-semibold text-stone-700 mb-1">Station *</label>
-            <input
-              type="text"
-              value={formData.station}
-              onChange={(e) => updateField('station', e.target.value)}
-              required
-              className="w-full border border-stone-300 rounded-md px-3 py-2 text-sm"
-            />
+            <label className={label} htmlFor="sw-station">Station *</label>
+            <input id="sw-station" value={formData.station} onChange={(e) => updateField('station', e.target.value)} className={input} placeholder="e.g. Milimani" />
           </div>
           <div>
-            <label className="block text-xs font-semibold text-stone-700 mb-1">Division</label>
-            <input
-              type="text"
-              value={formData.division}
-              onChange={(e) => updateField('division', e.target.value)}
-              className="w-full border border-stone-300 rounded-md px-3 py-2 text-sm"
-            />
+            <label className={label} htmlFor="sw-division">Division</label>
+            <input id="sw-division" value={formData.division} onChange={(e) => updateField('division', e.target.value)} className={input} placeholder="e.g. Criminal" />
           </div>
           <div>
-            <label className="block text-xs font-semibold text-stone-700 mb-1">Judge Name *</label>
-            <input
-              type="text"
-              value={formData.judge_name}
-              onChange={(e) => updateField('judge_name', e.target.value)}
-              required
-              className="w-full border border-stone-300 rounded-md px-3 py-2 text-sm"
-            />
+            <label className={label} htmlFor="sw-judge">Judge *</label>
+            <input id="sw-judge" value={formData.judge_name} onChange={(e) => updateField('judge_name', e.target.value)} className={input} placeholder="Hon. Justice …" />
+          </div>
+          <div>
+            <label className={label} htmlFor="sw-date">Report date *</label>
+            <input id="sw-date" type="date" value={formData.date} onChange={(e) => updateField('date', e.target.value)} className={input} />
           </div>
         </div>
+      </section>
 
-        {/* Dates - Only Report Date remains */}
-        <div className="grid grid-cols-1 md:grid-cols-1 gap-4 mb-6">
-          <div className="max-w-xs">
-            <label className="block text-xs font-semibold text-stone-700 mb-1">Report Date *</label>
-            <input
-              type="date"
-              value={formData.date}
-              onChange={(e) => updateField('date', e.target.value)}
-              required
-              className="w-full border border-stone-300 rounded-md px-3 py-2 text-sm"
-            />
-          </div>
+      {/* Cases */}
+      <section className="overflow-hidden rounded-xl border border-stone-200 bg-white shadow-sm">
+        <div className="flex items-center justify-between border-b border-stone-100 px-5 py-3">
+          <h3 className="text-[11px] font-bold uppercase tracking-wide text-[#9C7A1E]">
+            Cases <span className="ml-1 font-semibold text-stone-400">{filledCases} of {formData.cases.length} filled in</span>
+          </h3>
         </div>
-
-        {/* Cases Table */}
-        <h3 className="text-xs font-semibold uppercase tracking-wide text-[#9C7A1E] mt-4 mb-2">
-          Cases ({formData.cases.length})
-        </h3>
-        <div className="overflow-x-auto border border-stone-200 rounded-lg">
-          <table className="w-full text-sm">
-            <thead className="bg-gray-50">
+        {/* Phones: each case as a card */}
+        <ol className="divide-y divide-stone-100 md:hidden">
+          {formData.cases.map((caseItem, index) => (
+            <li key={index} className="space-y-2 px-4 py-3">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-bold uppercase tracking-wide text-stone-500">Case {index + 1}</span>
+                <button
+                  type="button"
+                  onClick={() => removeCase(index)}
+                  disabled={formData.cases.length <= 1}
+                  aria-label={`Remove case ${index + 1}`}
+                  className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-red-600 disabled:opacity-30"
+                >
+                  <FiTrash2 className="h-3.5 w-3.5" /> Remove
+                </button>
+              </div>
+              <input value={caseItem.case_number} onChange={(e) => updateCase(index, 'case_number', e.target.value)} className={cell} placeholder="Case number, e.g. HCCRA/E082/2024" aria-label={`Case ${index + 1}: case number`} />
+              <input value={caseItem.cause_listed_activity} onChange={(e) => updateCase(index, 'cause_listed_activity', e.target.value)} className={cell} placeholder="Cause-listed activity, e.g. Hearing" aria-label={`Case ${index + 1}: cause-listed activity`} />
+              <select value={isOtherSelected[index] ? 'other' : caseItem.outcome} onChange={(e) => handleOutcomeChange(index, e.target.value)} className={cell} aria-label={`Case ${index + 1}: outcome`}>
+                <option value="">Outcome…</option>
+                {OUTCOME_OPTIONS.map((opt) => <option key={opt.value} value={opt.value}>{opt.label}</option>)}
+              </select>
+              {isOtherSelected[index] && (
+                <input value={caseItem.outcome} onChange={(e) => handleOtherInputChange(index, e.target.value)} placeholder="Type the outcome" className={`${cell} border-amber-300 bg-amber-50`} aria-label={`Case ${index + 1}: other outcome`} />
+              )}
+              <input value={caseItem.remarks} onChange={(e) => updateCase(index, 'remarks', e.target.value)} className={cell} placeholder="Remarks (optional)" aria-label={`Case ${index + 1}: remarks`} />
+            </li>
+          ))}
+        </ol>
+        <div className="hidden overflow-x-auto md:block">
+          <table className="w-full min-w-[720px] text-sm">
+            <thead className="bg-stone-50 text-left text-[11px] font-semibold uppercase tracking-wide text-stone-500">
               <tr>
-                <th className="px-2 py-2 text-left text-xs font-semibold text-gray-600">#</th>
-                <th className="px-2 py-2 text-left text-xs font-semibold text-gray-600">Case Number</th>
-                <th className="px-2 py-2 text-left text-xs font-semibold text-gray-600">Activity</th>
-                <th className="px-2 py-2 text-left text-xs font-semibold text-gray-600">Outcome</th>
-                <th className="px-2 py-2 text-left text-xs font-semibold text-gray-600">Remarks</th>
-                <th className="px-2 py-2 text-center text-xs font-semibold text-gray-600">Action</th>
+                <th className="w-12 px-3 py-2">#</th>
+                <th className="px-2 py-2">Case number</th>
+                <th className="px-2 py-2">Cause-listed activity</th>
+                <th className="w-48 px-2 py-2">Outcome</th>
+                <th className="px-2 py-2">Remarks</th>
+                <th className="w-12 px-2 py-2"><span className="sr-only">Remove</span></th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-gray-200">
+            <tbody className="divide-y divide-stone-100">
               {formData.cases.map((caseItem, index) => (
-                <React.Fragment key={index}>
-                  <tr>
-                    <td className="px-2 py-2">
+                <tr key={index} className="align-top">
+                  <td className="px-3 py-2.5 font-semibold tabular-nums text-stone-400">{index + 1}</td>
+                  <td className="px-2 py-2">
+                    <input
+                      value={caseItem.case_number}
+                      onChange={(e) => updateCase(index, 'case_number', e.target.value)}
+                      className={cell}
+                      placeholder="e.g. HCCRA/E082/2024"
+                      aria-label={`Case ${index + 1}: case number`}
+                    />
+                  </td>
+                  <td className="px-2 py-2">
+                    <input
+                      value={caseItem.cause_listed_activity}
+                      onChange={(e) => updateCase(index, 'cause_listed_activity', e.target.value)}
+                      className={cell}
+                      placeholder="e.g. Hearing"
+                      aria-label={`Case ${index + 1}: cause-listed activity`}
+                    />
+                  </td>
+                  <td className="space-y-1.5 px-2 py-2">
+                    <select
+                      value={isOtherSelected[index] ? 'other' : caseItem.outcome}
+                      onChange={(e) => handleOutcomeChange(index, e.target.value)}
+                      className={cell}
+                      aria-label={`Case ${index + 1}: outcome`}
+                    >
+                      <option value="">Choose…</option>
+                      {OUTCOME_OPTIONS.map((opt) => (
+                        <option key={opt.value} value={opt.value}>{opt.label}</option>
+                      ))}
+                    </select>
+                    {isOtherSelected[index] && (
                       <input
-                        type="number"
-                        value={caseItem.serial_number}
-                        onChange={(e) => updateCase(index, 'serial_number', Number(e.target.value))}
-                        className="w-full border border-stone-300 rounded px-1 py-1 text-sm"
-                        min="1"
+                        value={caseItem.outcome}
+                        onChange={(e) => handleOtherInputChange(index, e.target.value)}
+                        placeholder="Type the outcome"
+                        className={`${cell} border-amber-300 bg-amber-50`}
+                        aria-label={`Case ${index + 1}: other outcome`}
+                        autoFocus
                       />
-                    </td>
-                    <td className="px-2 py-2">
-                      <input
-                        type="text"
-                        value={caseItem.case_number}
-                        onChange={(e) => updateCase(index, 'case_number', e.target.value)}
-                        className="w-full border border-stone-300 rounded px-2 py-1 text-sm"
-                        placeholder="e.g. HCCRA/E082/2024"
-                      />
-                    </td>
-                    <td className="px-2 py-2">
-                      <input
-                        type="text"
-                        value={caseItem.cause_listed_activity}
-                        onChange={(e) => updateCase(index, 'cause_listed_activity', e.target.value)}
-                        className="w-full border border-stone-300 rounded px-2 py-1 text-sm"
-                        placeholder="e.g. Mention"
-                      />
-                    </td>
-                    <td className="px-2 py-2">
-                      <select
-                        value={isOtherSelected[index] ? 'other' : caseItem.outcome}
-                        onChange={(e) => handleOutcomeChange(index, e.target.value)}
-                        className="w-full border border-stone-300 rounded px-2 py-1 text-sm bg-white"
-                      >
-                        <option value="">Select outcome...</option>
-                        {OUTCOME_OPTIONS.map((opt) => (
-                          <option key={opt.value} value={opt.value}>
-                            {opt.label}
-                          </option>
-                        ))}
-                      </select>
-                    </td>
-                    <td className="px-2 py-2">
-                      <input
-                        type="text"
-                        value={caseItem.remarks}
-                        onChange={(e) => updateCase(index, 'remarks', e.target.value)}
-                        className="w-full border border-stone-300 rounded px-2 py-1 text-sm"
-                        placeholder="Optional remarks"
-                      />
-                    </td>
-                    <td className="px-2 py-2 text-center">
-                      <button
-                        type="button"
-                        onClick={() => removeCase(index)}
-                        className="text-red-600 hover:text-red-800 text-xs font-medium"
-                        disabled={formData.cases.length <= 1}
-                      >
-                        Remove
-                      </button>
-                    </td>
-                  </tr>
-                  {/* ─── "Other" input row ───────────────────────────────────── */}
-                  {isOtherSelected[index] && (
-                    <tr className="bg-amber-50/50">
-                      <td colSpan={2} className="px-2 py-1.5 text-right">
-                        <span className="text-xs font-medium text-amber-700">Other Outcome:</span>
-                      </td>
-                      <td colSpan={3} className="px-2 py-1.5">
-                        <input
-                          type="text"
-                          value={caseItem.outcome}
-                          onChange={(e) => handleOtherInputChange(index, e.target.value)}
-                          placeholder="Please specify the outcome..."
-                          className="w-full border border-amber-300 rounded px-2 py-1 text-sm bg-white focus:ring-2 focus:ring-amber-500 focus:border-transparent outline-none"
-                          autoFocus
-                        />
-                      </td>
-                      <td className="px-2 py-1.5 text-center">
-                        <span className="text-xs text-amber-600">✏️</span>
-                      </td>
-                    </tr>
-                  )}
-                </React.Fragment>
+                    )}
+                  </td>
+                  <td className="px-2 py-2">
+                    <input
+                      value={caseItem.remarks}
+                      onChange={(e) => updateCase(index, 'remarks', e.target.value)}
+                      className={cell}
+                      placeholder="Optional"
+                      aria-label={`Case ${index + 1}: remarks`}
+                    />
+                  </td>
+                  <td className="px-2 py-2 text-center">
+                    <button
+                      type="button"
+                      onClick={() => removeCase(index)}
+                      disabled={formData.cases.length <= 1}
+                      title="Remove this case"
+                      aria-label={`Remove case ${index + 1}`}
+                      className="rounded-md p-1.5 text-stone-400 hover:bg-red-50 hover:text-red-600 disabled:opacity-30 disabled:hover:bg-transparent"
+                    >
+                      <FiTrash2 className="h-4 w-4" />
+                    </button>
+                  </td>
+                </tr>
               ))}
             </tbody>
           </table>
         </div>
-        <button
-          type="button"
-          onClick={addCase}
-          className="mt-2 text-xs font-semibold text-[#1E4620] border border-[#1E4620] rounded-md px-3 py-1.5 hover:bg-stone-50"
-        >
-          + Add Case
-        </button>
-
-        {/* Signatures - Only Prepared By remains */}
-        <h3 className="text-xs font-semibold uppercase tracking-wide text-[#9C7A1E] mt-6 mb-2">Prepared By</h3>
-        <div className="grid grid-cols-1 md:grid-cols-1 gap-4">
-          <div className="p-3 border border-stone-200 rounded-lg max-w-md">
-            <h4 className="text-sm font-semibold text-stone-700 mb-2">Court Assistant</h4>
-            <div className="space-y-2">
-              <input
-                type="text"
-                placeholder="Name"
-                value={formData.prepared_by}
-                onChange={(e) => updateField('prepared_by', e.target.value)}
-                className="w-full border border-stone-300 rounded-md px-2 py-1.5 text-sm"
-              />
-              <input
-                type="text"
-                placeholder="Designation"
-                value={formData.prepared_designation}
-                onChange={(e) => updateField('prepared_designation', e.target.value)}
-                className="w-full border border-stone-300 rounded-md px-2 py-1.5 text-sm"
-              />
-              <input
-                type="date"
-                value={formData.prepared_date}
-                onChange={(e) => updateField('prepared_date', e.target.value)}
-                className="w-full border border-stone-300 rounded-md px-2 py-1.5 text-sm"
-              />
-            </div>
-          </div>
-        </div>
-
-        {/* Submit Buttons */}
-        <div className="flex flex-wrap items-center gap-3 mt-6 pt-4 border-t border-stone-200">
+        <div className="border-t border-stone-100 px-5 py-3">
           <button
             type="button"
-            onClick={() => void save(false)}
-            disabled={isSubmitting}
-            className="bg-[#1E4620] text-white text-sm font-semibold rounded-md px-4 py-2 hover:bg-[#132A1D] disabled:opacity-50"
+            onClick={addCase}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-[#163328] px-3 py-1.5 text-sm font-semibold text-[#163328] hover:bg-[#163328] hover:text-white"
           >
-            {isSubmitting ? 'Submitting...' : isEdit ? 'Update & Submit' : 'Submit'}
+            <FiPlus className="h-4 w-4" /> Add case
           </button>
+        </div>
+      </section>
 
+      {/* Prepared by */}
+      <section className="rounded-xl border border-stone-200 bg-white p-5 shadow-sm">
+        <h3 className="mb-4 text-[11px] font-bold uppercase tracking-wide text-[#9C7A1E]">Prepared by (court assistant)</h3>
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+          <div>
+            <label className={label} htmlFor="sw-by">Name *</label>
+            <input id="sw-by" value={formData.prepared_by} onChange={(e) => updateField('prepared_by', e.target.value)} className={input} />
+          </div>
+          <div>
+            <label className={label} htmlFor="sw-designation">Designation *</label>
+            <input id="sw-designation" value={formData.prepared_designation} onChange={(e) => updateField('prepared_designation', e.target.value)} className={input} placeholder="e.g. Court Assistant" />
+          </div>
+          <div>
+            <label className={label} htmlFor="sw-prepared">Date</label>
+            <input id="sw-prepared" type="date" value={formData.prepared_date} onChange={(e) => updateField('prepared_date', e.target.value)} className={input} />
+          </div>
+        </div>
+      </section>
+
+      {/* Actions, always in view */}
+      <div className="fixed inset-x-0 bottom-0 z-30 border-t border-stone-200 bg-white/95 backdrop-blur">
+        <div className="mx-auto flex max-w-5xl items-center justify-end gap-2 px-4 py-3 sm:px-6">
+          <button type="button" onClick={() => navigate('/staff/service-week')} className="mr-auto text-sm font-medium text-stone-500 hover:text-stone-800">
+            Cancel
+          </button>
           <button
             type="button"
             onClick={() => void save(true)}
             disabled={isSubmitting}
-            className="bg-stone-600 text-white text-sm font-semibold rounded-md px-4 py-2 hover:bg-stone-700 disabled:opacity-50"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-stone-300 bg-white px-4 py-2 text-sm font-semibold text-stone-700 hover:bg-stone-50 disabled:opacity-50"
           >
-            {isSubmitting ? 'Saving...' : 'Save as Draft'}
+            <FiSave className="h-4 w-4" /> {isSubmitting ? 'Saving…' : 'Save draft'}
           </button>
-
           <button
             type="button"
-            onClick={() => navigate('/staff/service-week')}
-            className="text-sm text-gray-600 hover:text-gray-800"
+            onClick={() => void save(false)}
+            disabled={isSubmitting}
+            className="inline-flex items-center gap-1.5 rounded-lg bg-[#163328] px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-[#0f241c] disabled:opacity-50"
           >
-            Cancel
+            <FiSend className="h-4 w-4" /> {isSubmitting ? 'Submitting…' : 'Submit return'}
           </button>
         </div>
       </div>

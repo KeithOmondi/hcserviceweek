@@ -109,8 +109,8 @@ export const SERVICE_WEEK_STATUS_LABELS: Record<ServiceWeekStatus, string> = {
 };
 
 export const SERVICE_WEEK_STATUS_COLORS: Record<ServiceWeekStatus, string> = {
-  draft: 'bg-gray-100 text-gray-800',
-  submitted: 'bg-yellow-100 text-yellow-800',
+  draft: 'bg-amber-100 text-amber-800',
+  submitted: 'bg-emerald-100 text-emerald-800',
 };
 
 // ─── Form Types ────────────────────────────────────────────────────────────

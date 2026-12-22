@@ -14,8 +14,9 @@ createRoot(document.getElementById('root')!).render(
       <Toaster
         position="top-right"
         toastOptions={{
-          success: { style: { background: '#7B2FBE', color: '#fff' } },
-          error: { style: { background: '#1A1A2E', color: '#fff' } },
+          style: { fontSize: '14px' },
+          success: { style: { background: '#163328', color: '#fff' }, iconTheme: { primary: '#E3B65C', secondary: '#163328' } },
+          error: { style: { background: '#7f1d1d', color: '#fff' } },
         }}
       />
     </Provider>

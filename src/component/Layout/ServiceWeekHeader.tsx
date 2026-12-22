@@ -1,112 +1,53 @@
-// ServiceWeekHeader.tsx
-import React, { useState, useEffect } from 'react';
-import { FiMenu, FiX } from 'react-icons/fi';
+// src/component/Layout/ServiceWeekHeader.tsx
+//
+// The app's only navigation: the title, the Reports tab and the "New return" button. It stays at the top while the
+// page scrolls.
 
-// Custom hook for scroll detection with proper cleanup
-const useScrollPosition = (threshold: number = 10): boolean => {
-  const [isScrolled, setIsScrolled] = useState(false);
+import React from 'react';
+import { NavLink, useLocation } from 'react-router-dom';
+import { FiFileText, FiPlus } from 'react-icons/fi';
 
-  useEffect(() => {
-    // Function to check scroll position
-    const checkScroll = () => {
-      const scrolled = window.scrollY > threshold;
-      setIsScrolled(scrolled);
-    };
-
-    // Initial check using requestAnimationFrame to avoid warning
-    let rafId: number;
-    const initialCheck = () => {
-      rafId = window.requestAnimationFrame(checkScroll);
-    };
-    initialCheck();
-
-    // Throttled scroll handler
-    let ticking = false;
-    const handleScroll = () => {
-      if (!ticking) {
-        window.requestAnimationFrame(() => {
-          checkScroll();
-          ticking = false;
-        });
-        ticking = true;
-      }
-    };
-
-    window.addEventListener('scroll', handleScroll, { passive: true });
-
-    return () => {
-      window.removeEventListener('scroll', handleScroll);
-      if (rafId) {
-        window.cancelAnimationFrame(rafId);
-      }
-    };
-  }, [threshold]);
-
-  return isScrolled;
-};
-
-interface HeaderProps {
-  title?: string;
-  subtitle?: string;
-  userName?: string;
-  userRole?: string;
-  onMenuToggle?: () => void;
-  isMobileMenuOpen?: boolean;
-}
-
-export const ServiceWeekHeader: React.FC<HeaderProps> = ({
-  title = 'ORHC SERVICE WEEK RETURN TEMPLATE',
-  subtitle = 'THE JUDICIARY',
-  userName = 'welcome',
-  onMenuToggle,
-  isMobileMenuOpen = false,
-}) => {
-  const isScrolled = useScrollPosition(10);
+export const ServiceWeekHeader: React.FC = () => {
+  const { pathname } = useLocation();
+  const onForm = pathname.endsWith('/new') || pathname.endsWith('/edit');
 
   return (
-    <header className={`sticky top-0 z-50 bg-[#163328] text-white px-3 sm:px-6 md:px-8 py-3 sm:py-4 border-b border-[#C48B28]/20 flex justify-between items-center transition-shadow duration-300 ${
-      isScrolled ? 'shadow-lg' : 'shadow-md'
-    }`}>
-      <div className="flex items-center gap-2 sm:gap-4">
-        {/* Mobile Menu Button */}
-        <button
-          onClick={onMenuToggle}
-          className="lg:hidden p-1.5 hover:bg-[#C48B28]/20 rounded-lg transition-colors focus:outline-none focus:ring-2 focus:ring-[#C48B28]"
-          aria-label={isMobileMenuOpen ? 'Close menu' : 'Open menu'}
-          aria-expanded={isMobileMenuOpen}
-        >
-          {isMobileMenuOpen ? (
-            <FiX size={24} className="text-white" />
-          ) : (
-            <FiMenu size={24} className="text-white" />
-          )}
-        </button>
-
-        {/* Brand Badge */}
-        <div className="w-8 h-8 sm:w-10 sm:h-10 md:w-12 md:h-12 bg-[#C48B28] rounded-xl sm:rounded-2xl flex items-center justify-center font-bold text-lg sm:text-xl md:text-2xl text-white shadow-inner flex-shrink-0">
-          J
-        </div>
-        
-        <div className="min-w-0">
-          <p className="text-[#C48B28] text-[8px] sm:text-[10px] md:text-xs font-semibold tracking-widest uppercase truncate">
-            {subtitle}
+    <header className="sticky top-0 z-40 border-b border-[#C48B28]/30 bg-[#163328] text-white shadow-sm">
+      <div className="mx-auto flex max-w-6xl items-center gap-3 px-4 py-3 sm:px-6">
+        <img src="/JOB_LOGO.jpg" alt="" className="h-9 w-9 shrink-0 sm:h-10 sm:w-10 rounded-lg bg-white object-contain p-0.5" />
+        <div className="min-w-0 flex-1">
+          <p className="hidden truncate text-[10px] font-semibold uppercase tracking-[0.2em] text-[#E3B65C] sm:block">
+            The Judiciary · Office of the Registrar High Court
           </p>
-          <h1 className="text-base font-serif sm:text-xl md:text-2xl font-extrabold tracking-tight truncate">
-            {title}
+          <p className="truncate text-[10px] font-semibold uppercase tracking-[0.2em] text-[#E3B65C] sm:hidden">ORHC</p>
+          <h1 className="truncate font-serif text-base font-bold leading-tight sm:text-xl">
+            Service Week<span className="hidden sm:inline"> Returns</span>
           </h1>
         </div>
-      </div>
 
-      {/* User Profile Info */}
-      <div className="flex items-center gap-2 sm:gap-3 flex-shrink-0">
-        <div className="text-right hidden xs:block">
-          <p className="text-xs sm:text-sm font-semibold truncate max-w-[80px] sm:max-w-[120px]">
-            {userName}
-          </p>
-        </div>
-        <div className="w-8 h-8 sm:w-9 sm:h-9 md:w-10 md:h-10 bg-[#C48B28]/20 border border-[#C48B28] rounded-full flex items-center justify-center font-bold text-xs sm:text-sm text-[#C48B28] flex-shrink-0">
-          {userName.charAt(0).toUpperCase()}
-        </div>
+        <nav className="flex shrink-0 items-center gap-1.5 sm:gap-2" aria-label="Main">
+          <NavLink
+            to="/staff/service-week"
+            end
+            className={({ isActive }) =>
+              `inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-sm font-semibold transition-colors ${
+                isActive ? 'bg-white/15 text-white' : 'text-white/80 hover:bg-white/10 hover:text-white'
+              }`
+            }
+          >
+            <FiFileText className="h-4 w-4" />
+            <span className="hidden sm:inline">Reports</span>
+          </NavLink>
+          <NavLink
+            to="/staff/service-week/new"
+            className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-sm font-semibold shadow-sm transition-colors ${
+              onForm ? 'bg-[#E3B65C] text-[#163328]' : 'bg-[#C48B28] text-white hover:bg-[#d59a35]'
+            }`}
+          >
+            <FiPlus className="h-4 w-4" />
+            New return
+          </NavLink>
+        </nav>
       </div>
     </header>
   );
