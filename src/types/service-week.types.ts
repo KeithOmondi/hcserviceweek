@@ -4,6 +4,33 @@
 
 export type ServiceWeekStatus = 'draft' | 'submitted';
 
+/** Who sat: a Judge or a Deputy Registrar */
+export type OfficerKind = 'judge' | 'dr';
+
+export const OFFICER_LABELS: Record<OfficerKind, string> = { judge: 'Judge', dr: 'DR' };
+
+/** "Judge" or "DR"; older returns that did not say show "Judge / DR" */
+export const officerLabel = (kind?: OfficerKind | null): string => (kind ? OFFICER_LABELS[kind] : 'Judge / DR');
+
+/** "4–8 Jan 2027", "28 Jan – 2 Feb 2027" */
+export const weekRange = (start: string, end: string): string => {
+  const d = (s: string) => new Date(`${s.slice(0, 10)}T12:00:00`);
+  const a = d(start), b = d(end);
+  const dm = (x: Date) => x.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
+  if (a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth()) return `${a.getDate()}–${dm(b)} ${b.getFullYear()}`;
+  if (a.getFullYear() === b.getFullYear()) return `${dm(a)} – ${dm(b)} ${b.getFullYear()}`;
+  return `${dm(a)} ${a.getFullYear()} – ${dm(b)} ${b.getFullYear()}`;
+};
+
+/** A service week as set by the Deputy Registrars: station, dates, and who sits */
+export interface ServiceWeekSchedule {
+  id: string;
+  station_name: string;
+  start_date: string;
+  end_date: string;
+  officers: { kind: OfficerKind; name: string }[];
+}
+
 export interface CaseReturn {
   serial_number: number;
   case_number: string;
@@ -20,6 +47,8 @@ export interface ServiceWeekReport {
   week_end: string;
   date: string;
   judge_name: string;
+  schedule_id?: string | null;
+  officer_kind?: OfficerKind | null;
   cases: CaseReturn[];
   status: ServiceWeekStatus;
   prepared_by: string;
@@ -39,6 +68,8 @@ export interface CreateServiceWeekPayload {
   week_end: string;
   date: string;
   judge_name: string;
+  schedule_id?: string | null;
+  officer_kind?: OfficerKind | null;
   cases: CaseReturn[];
   prepared_by: string;
   prepared_designation: string;
@@ -53,6 +84,8 @@ export interface UpdateServiceWeekPayload {
   week_end?: string;
   date?: string;
   judge_name?: string;
+  schedule_id?: string | null;
+  officer_kind?: OfficerKind | null;
   cases?: CaseReturn[];
   prepared_by?: string;
   prepared_designation?: string;
@@ -121,6 +154,9 @@ export interface ServiceWeekFormValues {
   week_start: string;
   week_end: string;
   date: string;
+  /** The service week chosen; station and dates come from it */
+  schedule_id: string;
+  officer_kind: OfficerKind | '';
   judge_name: string;
   cases: CaseReturnFormValues[];
   prepared_by: string;

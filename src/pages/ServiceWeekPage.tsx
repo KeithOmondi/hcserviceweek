@@ -35,6 +35,9 @@ import type { AppDispatch } from '../store/store';
 import {
   SERVICE_WEEK_STATUS_COLORS,
   SERVICE_WEEK_STATUS_LABELS,
+  officerLabel,
+  weekRange,
+  type OfficerKind,
   type ServiceWeekFilters,
   type ServiceWeekReport,
   type ServiceWeekStatus,
@@ -90,6 +93,14 @@ function useDebounced<T>(value: T, ms = 350): T {
 }
 
 // ── Pieces ───────────────────────────────────────────────────────────────────
+/** "Judge" or "DR" beside the name; nothing for older returns that did not say */
+const KindTag: React.FC<{ kind?: OfficerKind | null }> = ({ kind }) =>
+  kind ? (
+    <span className={`mr-1.5 inline-block rounded px-1.5 py-px align-middle text-[10px] font-bold uppercase tracking-wide ${kind === 'judge' ? 'bg-[#163328]/10 text-[#163328]' : 'bg-amber-100 text-amber-800'}`}>
+      {officerLabel(kind)}
+    </span>
+  ) : null;
+
 const StatusPill: React.FC<{ status: ServiceWeekStatus }> = ({ status }) => (
   <span className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-semibold ${SERVICE_WEEK_STATUS_COLORS[status]}`}>
     {status === 'submitted' && <FiCheckCircle className="h-3 w-3" />}
@@ -119,8 +130,9 @@ const ReportDetail: React.FC<{ report: ServiceWeekReport }> = ({ report }) => {
       <dl className="grid grid-cols-2 gap-x-6 gap-y-4 md:grid-cols-4">
         <Fact label="Station" value={report.station} />
         <Fact label="Division" value={report.division} />
-        <Fact label="Judge" value={report.judge_name} />
+        <Fact label={officerLabel(report.officer_kind)} value={report.judge_name} />
         <Fact label="Report date" value={shortDay(report.date)} />
+        {report.week_start && report.week_end && <Fact label="Service week" value={weekRange(report.week_start, report.week_end)} />}
       </dl>
 
       <div>
@@ -296,12 +308,12 @@ const ServiceWeekPage: React.FC = () => {
           />
         </label>
         <label className="relative min-w-[11rem] flex-1">
-          <span className="sr-only">Search by judge</span>
+          <span className="sr-only">Search by Judge or DR</span>
           <FiSearch className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-stone-400" />
           <input
             value={judge}
             onChange={(e) => { setJudge(e.target.value); setPage(1); }}
-            placeholder="Search by judge"
+            placeholder="Search by Judge or DR"
             className="w-full rounded-lg border border-stone-200 bg-stone-50 py-2 pl-9 pr-3 text-sm outline-none focus:border-transparent focus:ring-2 focus:ring-[#C48B28]"
           />
         </label>
@@ -348,7 +360,7 @@ const ServiceWeekPage: React.FC = () => {
                           <div className="min-w-0 flex-1">
                             <p className="font-semibold text-stone-900">{r.station}</p>
                             {r.division && <p className="text-xs text-stone-500">{r.division}</p>}
-                            <p className="mt-1 text-sm text-stone-700">{r.judge_name || "No judge yet"}</p>
+                            <p className="mt-1 text-sm text-stone-700">{r.judge_name ? <><KindTag kind={r.officer_kind} />{r.judge_name}</> : "No Judge or DR yet"}</p>
                             <p className="text-xs text-stone-500">Prepared by {r.prepared_by || "—"}</p>
                           </div>
                           <div className="flex shrink-0 flex-col items-end gap-1.5">
@@ -382,7 +394,7 @@ const ServiceWeekPage: React.FC = () => {
                       <tr className="border-b border-stone-100">
                         <th className="w-8 px-2 py-2" />
                         <th className="px-3 py-2">Station</th>
-                        <th className="px-3 py-2">Judge</th>
+                        <th className="px-3 py-2">Judge / DR</th>
                         <th className="px-3 py-2">Prepared by</th>
                         <th className="px-3 py-2 text-right">Cases</th>
                         <th className="px-3 py-2">Status</th>
@@ -405,7 +417,7 @@ const ServiceWeekPage: React.FC = () => {
                                 <p className="font-semibold text-stone-900">{r.station}</p>
                                 {r.division && <p className="text-xs text-stone-500">{r.division}</p>}
                               </td>
-                              <td className="px-3 py-3 text-stone-800">{r.judge_name || <span className="text-stone-400">—</span>}</td>
+                              <td className="px-3 py-3 text-stone-800">{r.judge_name ? <><KindTag kind={r.officer_kind} />{r.judge_name}</> : <span className="text-stone-400">—</span>}</td>
                               <td className="px-3 py-3 text-stone-600">{r.prepared_by || <span className="text-stone-400">—</span>}</td>
                               <td className="px-3 py-3 text-right font-semibold tabular-nums text-stone-900">{r.cases?.length ?? 0}</td>
                               <td className="px-3 py-3"><StatusPill status={r.status} /></td>

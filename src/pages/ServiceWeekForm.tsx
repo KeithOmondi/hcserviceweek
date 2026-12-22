@@ -1,6 +1,7 @@
 // src/pages/ServiceWeekForm.tsx
 
 import React, { useState, useEffect } from 'react';
+import api from '../api/api';
 import { useDispatch, useSelector } from 'react-redux';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { toast } from 'react-hot-toast';
@@ -14,10 +15,13 @@ import {
   selectError,
   clearCurrentReport,
 } from '../store/slice/serviceweekSlice';
+import { OFFICER_LABELS, weekRange } from '../types/service-week.types';
 import type {
   CaseReturnFormValues,
+  OfficerKind,
   ServiceWeekFormValues,
   ServiceWeekReport,
+  ServiceWeekSchedule,
 } from '../types/service-week.types';
 import type { AppDispatch } from '../store/store';
 //import type { SerializedError } from '@reduxjs/toolkit';
@@ -65,6 +69,8 @@ const emptyForm: ServiceWeekFormValues = {
   week_start: getDateDaysAgo(7),  // ← 7 days ago as default
   week_end: getTodayDate(),        // ← today as default
   date: getTodayDate(),            // ← today as default
+  schedule_id: '',
+  officer_kind: '',
   judge_name: '',
   cases: [{ ...initialCase }],
   prepared_by: '',
@@ -80,6 +86,8 @@ function mapReportToFormValues(report: ServiceWeekReport): ServiceWeekFormValues
     week_start: dayOnly(report.week_start, getDateDaysAgo(7)),
     week_end: dayOnly(report.week_end, getTodayDate()),
     date: dayOnly(report.date, getTodayDate()),
+    schedule_id: report.schedule_id ?? '',
+    officer_kind: report.officer_kind ?? '',
     judge_name: report.judge_name,
     cases: (report.cases.length ? report.cases : [{ ...initialCase, serial_number: 1, remarks: '' }]).map((c, i) => ({
       serial_number: Number(c.serial_number) || i + 1,
@@ -160,6 +168,49 @@ const ServiceWeekFormInner: React.FC<{
   // Which rows have "Other" chosen, so their text box shows (one entry per case row, in the same order)
   const [isOtherSelected, setIsOtherSelected] = useState<boolean[]>(() => initialValues.cases.map((c) => isOtherOutcome(c.outcome)));
 
+  // The service weeks set by the Deputy Registrars; the court assistant chooses from them
+  const [weeks, setWeeks] = useState<ServiceWeekSchedule[] | null>(null);
+  const [weeksError, setWeeksError] = useState<string | null>(null);
+  useEffect(() => {
+    let live = true;
+    (async () => {
+      try {
+        const { data } = await api.get('/service-week/weeks');
+        if (live) setWeeks(data.data ?? []);
+      } catch {
+        if (live) { setWeeks([]); setWeeksError('Could not load the service weeks. Check your connection and reload the page.'); }
+      }
+    })();
+    return () => { live = false; };
+  }, []);
+
+  const week = weeks?.find((w) => w.id === formData.schedule_id) ?? null;
+  const kindsInWeek = (w: ServiceWeekSchedule | null) => (['judge', 'dr'] as OfficerKind[]).filter((k) => w?.officers.some((o) => o.kind === k));
+  const namesFor = (w: ServiceWeekSchedule | null, k: OfficerKind | '') => (w && k ? w.officers.filter((o) => o.kind === k).map((o) => o.name) : []);
+
+  /** Choosing the week fills in the station and dates; a Judge or DR not sitting that week is cleared */
+  const chooseWeek = (weekId: string) => {
+    const w = weeks?.find((x) => x.id === weekId) ?? null;
+    setFormData((prev) => {
+      if (!w) return { ...prev, schedule_id: '' };
+      const kinds = kindsInWeek(w);
+      const kind: OfficerKind | '' = kinds.length === 1 ? kinds[0] : kinds.includes(prev.officer_kind as OfficerKind) ? prev.officer_kind : '';
+      const names = namesFor(w, kind);
+      const name = names.includes(prev.judge_name) ? prev.judge_name : names.length === 1 ? names[0] : '';
+      const today = getTodayDate();
+      const inWeek = (d: string) => d >= w.start_date && d <= w.end_date;
+      const date = inWeek(prev.date) ? prev.date : inWeek(today) ? today : w.start_date;
+      return { ...prev, schedule_id: w.id, station: w.station_name, week_start: w.start_date, week_end: w.end_date, officer_kind: kind, judge_name: name, date };
+    });
+  };
+
+  const chooseKind = (kind: OfficerKind) => {
+    setFormData((prev) => {
+      const names = namesFor(week, kind);
+      return { ...prev, officer_kind: kind, judge_name: names.includes(prev.judge_name) ? prev.judge_name : names.length === 1 ? names[0] : '' };
+    });
+  };
+
   const updateField = <K extends keyof ServiceWeekFormValues>(
     field: K,
     value: ServiceWeekFormValues[K]
@@ -212,12 +263,14 @@ const ServiceWeekFormInner: React.FC<{
 
     const blank = (v: unknown) => !String(v ?? '').trim();
     const errors: string[] = [];
-    if (blank(formData.station)) errors.push('Station is required');
+    if (blank(formData.schedule_id)) errors.push('Choose the service week');
 
-    // A draft only needs the station. Everything else is checked when the report is submitted.
+    // A draft only needs the service week. Everything else is checked when the report is submitted.
     if (!asDraft) {
-      if (blank(formData.judge_name)) errors.push('Judge Name is required');
+      if (blank(formData.officer_kind)) errors.push('Choose whether it is a Judge or a DR');
+      else if (blank(formData.judge_name)) errors.push(`Choose the ${OFFICER_LABELS[formData.officer_kind as OfficerKind]}`);
       if (blank(formData.date)) errors.push('Report Date is required');
+      else if (week && (formData.date < week.start_date || formData.date > week.end_date)) errors.push(`The report date must be within the service week (${weekRange(week.start_date, week.end_date)})`);
       if (blank(formData.prepared_by)) errors.push('Prepared By Name is required');
       if (blank(formData.prepared_designation)) errors.push('Designation is required');
       if (formData.cases.length === 0) errors.push('Please add at least one case');
@@ -246,6 +299,8 @@ const ServiceWeekFormInner: React.FC<{
       week_end: formData.week_end || getTodayDate(),
       date: formData.date || getTodayDate(),
       judge_name: formData.judge_name,
+      schedule_id: formData.schedule_id || null,
+      officer_kind: formData.officer_kind || null,
       cases: rows.map((c, i) => ({
         serial_number: Number(c.serial_number) || i + 1,
         case_number: c.case_number,
@@ -314,25 +369,66 @@ const ServiceWeekFormInner: React.FC<{
         </div>
       )}
 
-      {/* Court and judge */}
+      {/* Service week, court and who sat */}
       <section className="rounded-xl border border-stone-200 bg-white p-5 shadow-sm">
-        <h3 className="mb-4 text-[11px] font-bold uppercase tracking-wide text-[#9C7A1E]">Court and judge</h3>
+        <h3 className="mb-4 text-[11px] font-bold uppercase tracking-wide text-[#9C7A1E]">Service week and court</h3>
+        {weeks !== null && weeks.length === 0 && !weeksError && (
+          <p className="mb-4 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">
+            No service week is open right now. The Deputy Registrar's office sets each service week: ask them to add yours.
+          </p>
+        )}
+        {weeksError && <p className="mb-4 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{weeksError}</p>}
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          <div>
-            <label className={label} htmlFor="sw-station">Station *</label>
-            <input id="sw-station" value={formData.station} onChange={(e) => updateField('station', e.target.value)} className={input} placeholder="e.g. Milimani" />
+          <div className="sm:col-span-2">
+            <label className={label} htmlFor="sw-week">Service week *</label>
+            <select id="sw-week" value={formData.schedule_id} onChange={(e) => chooseWeek(e.target.value)} className={input} disabled={weeks === null}>
+              <option value="">{weeks === null ? 'Loading…' : 'Choose the station and week…'}</option>
+              {(weeks ?? []).map((w) => (
+                <option key={w.id} value={w.id}>{w.station_name} · {weekRange(w.start_date, w.end_date)}</option>
+              ))}
+              {formData.schedule_id && weeks && !week && (
+                <option value={formData.schedule_id}>{formData.station} · {weekRange(formData.week_start, formData.week_end)} (closed)</option>
+              )}
+            </select>
+            {!formData.schedule_id && formData.station && (
+              <p className="mt-1 text-xs text-amber-700">This draft was started for "{formData.station}". Choose its service week.</p>
+            )}
           </div>
           <div>
             <label className={label} htmlFor="sw-division">Division</label>
             <input id="sw-division" value={formData.division} onChange={(e) => updateField('division', e.target.value)} className={input} placeholder="e.g. Criminal" />
           </div>
           <div>
-            <label className={label} htmlFor="sw-judge">Judge *</label>
-            <input id="sw-judge" value={formData.judge_name} onChange={(e) => updateField('judge_name', e.target.value)} className={input} placeholder="Hon. Justice …" />
+            <label className={label} htmlFor="sw-date">Report date *</label>
+            <input id="sw-date" type="date" value={formData.date} min={week?.start_date} max={week?.end_date}
+              onChange={(e) => updateField('date', e.target.value)} className={input} />
           </div>
           <div>
-            <label className={label} htmlFor="sw-date">Report date *</label>
-            <input id="sw-date" type="date" value={formData.date} onChange={(e) => updateField('date', e.target.value)} className={input} />
+            <span className={label} id="sw-kind-label">Sitting *</span>
+            <div role="radiogroup" aria-labelledby="sw-kind-label" className="grid grid-cols-2 rounded-lg border border-stone-300 bg-stone-50 p-0.5">
+              {(['judge', 'dr'] as OfficerKind[]).map((k) => {
+                const on = formData.officer_kind === k;
+                const offered = !week || kindsInWeek(week).includes(k);
+                return (
+                  <button key={k} type="button" role="radio" aria-checked={on} onClick={() => chooseKind(k)} disabled={!week || !offered}
+                    title={week && !offered ? `No ${OFFICER_LABELS[k]} is set for this service week` : undefined}
+                    className={`rounded-md px-3 py-1.5 text-sm font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${on ? 'bg-[#163328] text-white shadow-sm' : 'text-stone-600 hover:bg-white'}`}>
+                    {OFFICER_LABELS[k]}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+          <div className="sm:col-span-2 lg:col-span-3">
+            <label className={label} htmlFor="sw-judge">{formData.officer_kind ? OFFICER_LABELS[formData.officer_kind] : 'Judge or DR'} *</label>
+            <select id="sw-judge" value={formData.judge_name} onChange={(e) => updateField('judge_name', e.target.value)} className={input}
+              disabled={!week || !formData.officer_kind}>
+              <option value="">{!week ? 'Choose the service week first' : !formData.officer_kind ? 'Choose Judge or DR first' : `Choose the ${OFFICER_LABELS[formData.officer_kind]}…`}</option>
+              {namesFor(week, formData.officer_kind).map((n) => <option key={n} value={n}>{n}</option>)}
+              {formData.judge_name && week && formData.officer_kind && !namesFor(week, formData.officer_kind).includes(formData.judge_name) && (
+                <option value={formData.judge_name}>{formData.judge_name} (not set for this week)</option>
+              )}
+            </select>
           </div>
         </div>
       </section>
