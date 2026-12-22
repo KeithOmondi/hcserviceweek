@@ -59,6 +59,7 @@ const initialCase: CaseReturnFormValues = {
   case_number: '',
   cause_listed_activity: '',
   outcome: '',
+  outcome_date: '',
   remarks: '',
 };
 
@@ -94,6 +95,7 @@ function mapReportToFormValues(report: ServiceWeekReport): ServiceWeekFormValues
       case_number: c.case_number,
       cause_listed_activity: c.cause_listed_activity,
       outcome: c.outcome,
+      outcome_date: dayOnly(c.outcome_date, ''),
       remarks: c.remarks || '',
     })),
     prepared_by: report.prepared_by,
@@ -232,6 +234,8 @@ const ServiceWeekFormInner: React.FC<{
 
     // "Other" starts empty, ready for the person to type their own wording
     if (value === 'other') updateCase(index, 'outcome', '');
+    // No outcome, no date
+    if (value === '') updateCase(index, 'outcome_date', '');
   };
 
   const handleOtherInputChange = (index: number, value: string) => {
@@ -275,8 +279,10 @@ const ServiceWeekFormInner: React.FC<{
       if (blank(formData.prepared_designation)) errors.push('Designation is required');
       if (formData.cases.length === 0) errors.push('Please add at least one case');
       formData.cases.forEach((c, i) => {
-        const gaps = [blank(c.case_number) && 'case number', blank(c.cause_listed_activity) && 'activity', blank(c.outcome) && 'outcome'].filter(Boolean);
+        const gaps = [blank(c.case_number) && 'case number', blank(c.cause_listed_activity) && 'activity', blank(c.outcome) && 'outcome',
+          !blank(c.outcome) && blank(c.outcome_date) && 'outcome date'].filter(Boolean);
         if (gaps.length) errors.push(`Case #${i + 1} is missing: ${gaps.join(', ')}`);
+        else if (formData.week_start && c.outcome_date < formData.week_start) errors.push(`Case #${i + 1}: the outcome date is before the service week`);
       });
     }
 
@@ -306,6 +312,7 @@ const ServiceWeekFormInner: React.FC<{
         case_number: c.case_number,
         cause_listed_activity: c.cause_listed_activity,
         outcome: c.outcome,
+        outcome_date: c.outcome && c.outcome_date ? c.outcome_date : undefined,
         remarks: c.remarks || undefined,
       })),
       prepared_by: formData.prepared_by,
@@ -338,6 +345,9 @@ const ServiceWeekFormInner: React.FC<{
   const cell =
     'w-full rounded-md border border-stone-300 bg-white px-2 py-1.5 text-sm outline-none focus:border-transparent focus:ring-2 focus:ring-[#C48B28]';
   const filledCases = formData.cases.filter((c) => c.case_number.trim()).length;
+  // The date box shows as soon as an outcome is chosen (or "Other" is picked)
+  const hasOutcome = (i: number) => !!formData.cases[i]?.outcome || !!isOtherSelected[i];
+  const anyOutcome = formData.cases.some((_, i) => hasOutcome(i));
 
   return (
     <form id="serviceWeekForm" onSubmit={handleSubmit} noValidate className="mx-auto max-w-5xl space-y-5 pb-24">
@@ -465,18 +475,26 @@ const ServiceWeekFormInner: React.FC<{
               {isOtherSelected[index] && (
                 <input value={caseItem.outcome} onChange={(e) => handleOtherInputChange(index, e.target.value)} placeholder="Type the outcome" className={`${cell} border-amber-300 bg-amber-50`} aria-label={`Case ${index + 1}: other outcome`} />
               )}
+              {hasOutcome(index) && (
+                <label className="flex items-center gap-2 text-xs font-semibold text-stone-600">
+                  <span className="w-24 shrink-0">Outcome date *</span>
+                  <input type="date" value={caseItem.outcome_date} min={formData.week_start || undefined}
+                    onChange={(e) => updateCase(index, 'outcome_date', e.target.value)} className={cell} aria-label={`Case ${index + 1}: outcome date`} />
+                </label>
+              )}
               <input value={caseItem.remarks} onChange={(e) => updateCase(index, 'remarks', e.target.value)} className={cell} placeholder="Remarks (optional)" aria-label={`Case ${index + 1}: remarks`} />
             </li>
           ))}
         </ol>
         <div className="hidden overflow-x-auto md:block">
-          <table className="w-full min-w-[720px] text-sm">
+          <table className={`w-full text-sm ${anyOutcome ? 'min-w-[880px]' : 'min-w-[720px]'}`}>
             <thead className="bg-stone-50 text-left text-[11px] font-semibold uppercase tracking-wide text-stone-500">
               <tr>
                 <th className="w-12 px-3 py-2">#</th>
                 <th className="px-2 py-2">Case number</th>
                 <th className="px-2 py-2">Cause-listed activity</th>
                 <th className="w-48 px-2 py-2">Outcome</th>
+                {anyOutcome && <th className="w-40 px-2 py-2">Date *</th>}
                 <th className="px-2 py-2">Remarks</th>
                 <th className="w-12 px-2 py-2"><span className="sr-only">Remove</span></th>
               </tr>
@@ -526,6 +544,22 @@ const ServiceWeekFormInner: React.FC<{
                       />
                     )}
                   </td>
+                  {anyOutcome && (
+                    <td className="px-2 py-2">
+                      {hasOutcome(index) ? (
+                        <input
+                          type="date"
+                          value={caseItem.outcome_date}
+                          min={formData.week_start || undefined}
+                          onChange={(e) => updateCase(index, 'outcome_date', e.target.value)}
+                          className={`${cell} ${caseItem.outcome_date ? '' : 'border-amber-300 bg-amber-50'}`}
+                          aria-label={`Case ${index + 1}: outcome date`}
+                        />
+                      ) : (
+                        <span className="block px-2 py-1.5 text-stone-300">—</span>
+                      )}
+                    </td>
+                  )}
                   <td className="px-2 py-2">
                     <input
                       value={caseItem.remarks}

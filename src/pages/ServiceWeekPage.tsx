@@ -157,7 +157,7 @@ const ReportDetail: React.FC<{ report: ServiceWeekReport }> = ({ report }) => {
                     <td className="px-3 py-2 tabular-nums text-stone-500">{c.serial_number}</td>
                     <td className="px-3 py-2 font-medium text-stone-900">{c.case_number}</td>
                     <td className="px-3 py-2 text-stone-700">{c.cause_listed_activity}</td>
-                    <td className="px-3 py-2 capitalize text-stone-700">{c.outcome}</td>
+                    <td className="px-3 py-2 text-stone-700"><span className="capitalize">{c.outcome}</span>{c.outcome_date && <span className="block text-xs text-stone-500">Date: {new Date(`${c.outcome_date.slice(0, 10)}T12:00:00`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}</span>}</td>
                     <td className="px-3 py-2 text-stone-500">{c.remarks || '—'}</td>
                   </tr>
                 ))

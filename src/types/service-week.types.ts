@@ -36,6 +36,8 @@ export interface CaseReturn {
   case_number: string;
   cause_listed_activity: string;
   outcome: string;
+  /** The date that goes with the outcome (e.g. the next mention date, the judgement date) */
+  outcome_date?: string;
   remarks?: string;
 }
 
@@ -169,5 +171,6 @@ export interface CaseReturnFormValues {
   case_number: string;
   cause_listed_activity: string;
   outcome: string;
+  outcome_date: string;
   remarks: string;
 }
