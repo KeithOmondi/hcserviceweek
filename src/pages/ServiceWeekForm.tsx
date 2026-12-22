@@ -280,9 +280,9 @@ const ServiceWeekFormInner: React.FC<{
       if (formData.cases.length === 0) errors.push('Please add at least one case');
       formData.cases.forEach((c, i) => {
         const gaps = [blank(c.case_number) && 'case number', blank(c.cause_listed_activity) && 'activity', blank(c.outcome) && 'outcome',
-          !blank(c.outcome) && blank(c.outcome_date) && 'outcome date'].filter(Boolean);
+          !blank(c.outcome) && blank(c.outcome_date) && 'next date'].filter(Boolean);
         if (gaps.length) errors.push(`Case #${i + 1} is missing: ${gaps.join(', ')}`);
-        else if (formData.week_start && c.outcome_date < formData.week_start) errors.push(`Case #${i + 1}: the outcome date is before the service week`);
+        else if (formData.week_start && c.outcome_date < formData.week_start) errors.push(`Case #${i + 1}: the next date is before the service week`);
       });
     }
 
@@ -477,9 +477,9 @@ const ServiceWeekFormInner: React.FC<{
               )}
               {hasOutcome(index) && (
                 <label className="flex items-center gap-2 text-xs font-semibold text-stone-600">
-                  <span className="w-24 shrink-0">Outcome date *</span>
+                  <span className="w-24 shrink-0">Next date *</span>
                   <input type="date" value={caseItem.outcome_date} min={formData.week_start || undefined}
-                    onChange={(e) => updateCase(index, 'outcome_date', e.target.value)} className={cell} aria-label={`Case ${index + 1}: outcome date`} />
+                    onChange={(e) => updateCase(index, 'outcome_date', e.target.value)} className={cell} aria-label={`Case ${index + 1}: next date`} />
                 </label>
               )}
               <input value={caseItem.remarks} onChange={(e) => updateCase(index, 'remarks', e.target.value)} className={cell} placeholder="Remarks (optional)" aria-label={`Case ${index + 1}: remarks`} />
@@ -494,7 +494,7 @@ const ServiceWeekFormInner: React.FC<{
                 <th className="px-2 py-2">Case number</th>
                 <th className="px-2 py-2">Cause-listed activity</th>
                 <th className="w-48 px-2 py-2">Outcome</th>
-                {anyOutcome && <th className="w-40 px-2 py-2">Date *</th>}
+                {anyOutcome && <th className="w-40 px-2 py-2">Next date *</th>}
                 <th className="px-2 py-2">Remarks</th>
                 <th className="w-12 px-2 py-2"><span className="sr-only">Remove</span></th>
               </tr>
@@ -553,7 +553,7 @@ const ServiceWeekFormInner: React.FC<{
                           min={formData.week_start || undefined}
                           onChange={(e) => updateCase(index, 'outcome_date', e.target.value)}
                           className={`${cell} ${caseItem.outcome_date ? '' : 'border-amber-300 bg-amber-50'}`}
-                          aria-label={`Case ${index + 1}: outcome date`}
+                          aria-label={`Case ${index + 1}: next date`}
                         />
                       ) : (
                         <span className="block px-2 py-1.5 text-stone-300">—</span>

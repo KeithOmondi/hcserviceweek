@@ -1,11 +1,13 @@
 // src/component/AccessGate.tsx
 //
-// Nothing in the app opens until today's access code has been entered. The Registrar's office gives the code to the
+// Nothing in the app opens until today's access code has been entered (when the server asks for one: the code can
+// be switched off there, and then the app opens straight away). The Registrar's office gives the code to the
 // stations; it changes every day. A correct code gives this device a pass until midnight.
 
 import React, { useEffect, useState } from 'react';
 import { FiKey, FiLock } from 'react-icons/fi';
-import api, { LOCKED_EVENT, readPass, savePass } from '../api/api';
+import api, { LOCKED_EVENT, savePass } from '../api/api';
+import { AccessContext } from './accessContext';
 
 type State = 'checking' | 'locked' | 'open';
 
@@ -16,7 +18,9 @@ const reason = (e: unknown) => {
 };
 
 export const AccessGate: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const [state, setState] = useState<State>(() => (readPass() ? 'checking' : 'locked'));
+  // Always ask the server first: it says whether a code is needed at all
+  const [state, setState] = useState<State>('checking');
+  const [codeRequired, setCodeRequired] = useState(true);
   const [notice, setNotice] = useState<string | null>(null);
   const [code, setCode] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -30,8 +34,8 @@ export const AccessGate: React.FC<{ children: React.ReactNode }> = ({ children }
     let live = true;
     (async () => {
       try {
-        await api.get('/service-week/access/check');
-        if (live) { setState('open'); setWasOpen(true); }
+        const { data } = await api.get('/service-week/access/check');
+        if (live) { setCodeRequired(data?.data?.code_required !== false); setState('open'); setWasOpen(true); }
       } catch {
         if (live) setState('locked');
       }
@@ -45,7 +49,8 @@ export const AccessGate: React.FC<{ children: React.ReactNode }> = ({ children }
       const left = (e as CustomEvent).detail === 'left';
       if (left) setWasOpen(false);
       setNotice(left ? null : "Today's code has changed. Enter the new code, then save again: what you typed is still here.");
-      setState('locked');
+      // After leaving, ask the server again (with no code needed, the app simply opens)
+      setState(left ? 'checking' : 'locked');
     };
     window.addEventListener(LOCKED_EVENT, lock);
     return () => window.removeEventListener(LOCKED_EVENT, lock);
@@ -70,7 +75,7 @@ export const AccessGate: React.FC<{ children: React.ReactNode }> = ({ children }
     }
   };
 
-  if (state === 'open') return <>{children}</>;
+  if (state === 'open') return <AccessContext.Provider value={{ codeRequired }}>{children}</AccessContext.Provider>;
 
   const overlay = wasOpen && state === 'locked';
   const box = (

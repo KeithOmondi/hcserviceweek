@@ -7,8 +7,10 @@ import React from 'react';
 import { NavLink, useLocation } from 'react-router-dom';
 import { FiFileText, FiLogOut, FiPlus } from 'react-icons/fi';
 import { leaveApp } from '../../api/api';
+import { useAccess } from '../accessContext';
 
 export const ServiceWeekHeader: React.FC = () => {
+  const { codeRequired } = useAccess();
   const { pathname } = useLocation();
   const onForm = pathname.endsWith('/new') || pathname.endsWith('/edit');
 
@@ -48,7 +50,7 @@ export const ServiceWeekHeader: React.FC = () => {
             <FiPlus className="h-4 w-4" />
             New return
           </NavLink>
-          <button
+          {codeRequired && <button
             type="button"
             onClick={leaveApp}
             title="Leave: today's code will be needed again on this device"
@@ -56,7 +58,7 @@ export const ServiceWeekHeader: React.FC = () => {
             className="rounded-lg p-2 text-white/70 hover:bg-white/10 hover:text-white"
           >
             <FiLogOut className="h-4 w-4" />
-          </button>
+          </button>}
         </nav>
       </div>
     </header>
