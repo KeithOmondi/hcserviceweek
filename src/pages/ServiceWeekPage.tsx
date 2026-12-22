@@ -122,6 +122,9 @@ const Fact: React.FC<{ label: string; value?: React.ReactNode }> = ({ label, val
   </div>
 );
 
+/** "12 Jan 2027" */
+const nextDate = (d: string) => new Date(`${d.slice(0, 10)}T12:00:00`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+
 /** The whole return, read only */
 const ReportDetail: React.FC<{ report: ServiceWeekReport }> = ({ report }) => {
   const cases = report.cases ?? [];
@@ -137,7 +140,25 @@ const ReportDetail: React.FC<{ report: ServiceWeekReport }> = ({ report }) => {
 
       <div>
         <p className="mb-2 text-[11px] font-bold uppercase tracking-wide text-[#9C7A1E]">Cases ({cases.length})</p>
-        <div className="overflow-x-auto rounded-lg border border-stone-200">
+        {/* Phones: one card per case, so the outcome and its next date are never cut off */}
+        <ol className="divide-y divide-stone-100 rounded-lg border border-stone-200 md:hidden">
+          {cases.length === 0 && <li className="px-3 py-4 text-center text-sm text-stone-400">No cases recorded</li>}
+          {cases.map((c, i) => (
+            <li key={i} className="space-y-1.5 px-3 py-3 text-sm">
+              <p className="flex items-baseline gap-2">
+                <span className="tabular-nums text-stone-400">{c.serial_number}.</span>
+                <span className="font-semibold text-stone-900">{c.case_number}</span>
+              </p>
+              <p className="text-stone-600">{c.cause_listed_activity}</p>
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                <span className="rounded bg-stone-100 px-2 py-0.5 text-xs font-semibold capitalize text-stone-800">{c.outcome || '—'}</span>
+                {c.outcome_date && <span className="text-xs text-stone-600">Next date: <b className="text-stone-900">{nextDate(c.outcome_date)}</b></span>}
+              </div>
+              {c.remarks && <p className="text-stone-500">{c.remarks}</p>}
+            </li>
+          ))}
+        </ol>
+        <div className="hidden overflow-x-auto rounded-lg border border-stone-200 md:block">
           <table className="w-full text-sm">
             <thead className="bg-stone-50 text-left text-[11px] font-semibold uppercase tracking-wide text-stone-500">
               <tr>
@@ -157,7 +178,7 @@ const ReportDetail: React.FC<{ report: ServiceWeekReport }> = ({ report }) => {
                     <td className="px-3 py-2 tabular-nums text-stone-500">{c.serial_number}</td>
                     <td className="px-3 py-2 font-medium text-stone-900">{c.case_number}</td>
                     <td className="px-3 py-2 text-stone-700">{c.cause_listed_activity}</td>
-                    <td className="px-3 py-2 text-stone-700"><span className="capitalize">{c.outcome}</span>{c.outcome_date && <span className="block text-xs text-stone-500">Next date: {new Date(`${c.outcome_date.slice(0, 10)}T12:00:00`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}</span>}</td>
+                    <td className="px-3 py-2 text-stone-700"><span className="capitalize">{c.outcome}</span>{c.outcome_date && <span className="block text-xs text-stone-500">Next date: {nextDate(c.outcome_date)}</span>}</td>
                     <td className="px-3 py-2 text-stone-500">{c.remarks || '—'}</td>
                   </tr>
                 ))
